@@ -61,7 +61,14 @@ export function KpiCard({
 
       <div className="mt-4">
         <div className="flex flex-wrap items-baseline gap-2">
-          <span className="text-[28px] font-bold leading-none tracking-[-0.02em] text-zinc-950 tabular-nums">
+          <span
+            className={cn(
+              "font-bold tracking-[-0.02em] text-zinc-950 tabular-nums",
+              typeof value === "string" && value.trim().length > 8
+                ? "text-[19px] leading-snug"
+                : "text-[28px] leading-none",
+            )}
+          >
             {value}
           </span>
           {badgeText && (

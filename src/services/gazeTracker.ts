@@ -431,6 +431,13 @@ function describeEpisode(ep: IntegrityViolationEpisode): {
     };
   }
   if (ep.behavior === "NO_FACE") {
+    if (ep.direction === "TAB_SWITCH") {
+      return {
+        title: "Chuyển tab / Rời trang phỏng vấn",
+        description: `Ứng viên đã chuyển sang tab hoặc cửa sổ khác trong ${dur} giây`,
+        type: "off_screen",
+      };
+    }
     return {
       title: "Rời khỏi khung hình",
       description: `Không nhận diện khuôn mặt (rời khung hình / che camera) trong ${dur} giây`,
@@ -721,9 +728,17 @@ export class GazeSessionStateMachine {
     return { readingExempted: false };
   }
 
-  public recordOffScreenSpan(durationSec: number, endSec: number): void {
+  public recordOffScreenSpan(
+    durationSec: number,
+    endSec: number,
+    directionOverride = "NO_FACE",
+  ): void {
     if (durationSec <= 0) return;
-    if (this.activeEpisode && this.activeEpisode.behavior !== "NO_FACE") {
+    if (
+      this.activeEpisode &&
+      (this.activeEpisode.behavior !== "NO_FACE" ||
+        this.activeEpisode.direction !== directionOverride)
+    ) {
       this.commitActiveEpisode(Math.max(0, endSec - durationSec));
     }
     const qIdx = this.currentContext.questionIndex || 1;
@@ -732,7 +747,11 @@ export class GazeSessionStateMachine {
     this.noFaceDurationSec += durationSec;
     bucket.totalDurationSec += durationSec;
 
-    if (this.activeEpisode && this.activeEpisode.behavior === "NO_FACE") {
+    if (
+      this.activeEpisode &&
+      this.activeEpisode.behavior === "NO_FACE" &&
+      this.activeEpisode.direction === directionOverride
+    ) {
       this.activeEpisode.durationSec += durationSec;
       this.activeEpisode.lastSeenSec = endSec;
     } else {
@@ -742,7 +761,7 @@ export class GazeSessionStateMachine {
         endSec,
         durationSec,
         timestamp: formatSec(Math.max(0, endSec - durationSec)),
-        direction: "NO_FACE",
+        direction: directionOverride,
         questionIndex: qIdx,
         questionText: this.currentContext.questionText,
         stage: this.currentContext.stage,
@@ -908,7 +927,8 @@ export function persistedGazeToReportResult(
   const events: GazeEvent[] = (raw.gaze_events || []).map((ev) => {
     const dir = ev.direction || "AWAY";
     const isSecond = dir === "SECOND_PERSON";
-    const isOff = dir === "NO_FACE" || dir === "off_screen";
+    const isOff =
+      dir === "NO_FACE" || dir === "off_screen" || dir === "TAB_SWITCH";
     const behavior =
       directionToBehavior(dir) ||
       (isSecond ? "SECOND_PERSON" : isOff ? "NO_FACE" : "SIDE_OR_DOWN");
@@ -1078,8 +1098,8 @@ export class ClientGazeTracker {
     } else if (this.tabHiddenAtSec !== null) {
       const hiddenDur = Math.max(0, nowSec - this.tabHiddenAtSec);
       this.tabHiddenAtSec = null;
-      if (hiddenDur >= 1.0) {
-        this.machine.recordOffScreenSpan(hiddenDur, nowSec);
+      if (hiddenDur >= 0.1) {
+        this.machine.recordOffScreenSpan(hiddenDur, nowSec, "TAB_SWITCH");
       }
     }
   };
@@ -1266,6 +1286,7 @@ export class ClientGazeTracker {
       this.machine.recordOffScreenSpan(
         Math.max(0, elapsedSec - this.tabHiddenAtSec),
         elapsedSec,
+        "TAB_SWITCH",
       );
       this.tabHiddenAtSec = null;
     }

@@ -101,20 +101,10 @@ import {
   toLocalIsoDate,
 } from "@/utils/dashboardMetrics";
 import { getAvatarInitials } from "@/utils/scoreMeta";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Pagination } from "@/components/ui/pagination";
 import {
   Select,
@@ -123,7 +113,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import {
   Table,
   TableBody,
@@ -133,7 +122,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
 import {
   useLocation,
   useNavigate,
@@ -141,6 +129,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { useAuth } from "./auth/AuthContext";
+import { getStaffBasePath } from "./auth/types";
 import type { Page } from "./App";
 import {
   createSttJob,
@@ -159,6 +148,11 @@ import {
   type GazeReportResult,
   type GazeEvent,
 } from "./services/gazeTracker";
+import { sessionVideoRecorder } from "./services/sessionVideoRecorder";
+import {
+  setLocalSessionVideoPreview,
+  uploadSessionEvidenceVideo,
+} from "./services/evidenceApi";
 import { speakQuestion, stopQuestionSpeech } from "./services/ttsApi";
 
 type Props = { go: (page: Page) => void; page?: Page };
@@ -182,6 +176,8 @@ function Shell({
 }
 
 export function InterviewsPage({ go }: Props) {
+  const { user } = useAuth();
+  const basePath = getStaffBasePath(user?.role);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [filter, setFilter] = useState("Tất cả");
@@ -293,7 +289,7 @@ export function InterviewsPage({ go }: Props) {
         title="Phỏng vấn"
         description="Quản lý và theo dõi tất cả phiên phỏng vấn ứng viên."
         action={
-          <Button variant="outline" size="lg" onClick={() => go("reports")}>
+          <Button variant="default" size="lg" onClick={() => go("reports")}>
             <FileText /> Xem báo cáo
           </Button>
         }
@@ -301,11 +297,7 @@ export function InterviewsPage({ go }: Props) {
 
       <div className="space-y-5">
         <section className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard
-            label="Tổng phiên"
-            value={records.length}
-            icon={Video}
-          />
+          <StatCard label="Tổng phiên" value={records.length} icon={Video} />
           <StatCard
             label="Hoàn thành"
             value={completedCount}
@@ -320,7 +312,11 @@ export function InterviewsPage({ go }: Props) {
           <StatCard
             label="Chưa hoàn thành"
             value={processingCount}
-            badgeText={processingCount > 0 ? "Đang bỏ dở" : undefined}
+            badgeText={
+              records.length > 0
+                ? `${Math.round((processingCount / records.length) * 100)}%`
+                : undefined
+            }
             badgeTone={processingCount > 0 ? "warning" : "neutral"}
             icon={Clock3}
           />
@@ -379,7 +375,9 @@ export function InterviewsPage({ go }: Props) {
                   <TableHead className="whitespace-nowrap">Ứng viên</TableHead>
                   <TableHead className="whitespace-nowrap">Vị trí</TableHead>
                   <TableHead className="whitespace-nowrap">Thời gian</TableHead>
-                  <TableHead className="whitespace-nowrap">Trạng thái</TableHead>
+                  <TableHead className="whitespace-nowrap">
+                    Trạng thái
+                  </TableHead>
                   <TableHead className="whitespace-nowrap">Điểm AI</TableHead>
                   <TableHead className="whitespace-nowrap text-right">
                     Thao tác
@@ -393,12 +391,12 @@ export function InterviewsPage({ go }: Props) {
                     className="cursor-pointer"
                     onClick={() => {
                       saveInterviewSession(p.rawSession);
-                      navigate(`/admin/reports/${p.id}`, {
+                      navigate(`${basePath}/reports/${p.id}`, {
                         state: {
                           returnTo:
                             safePage > 1
-                              ? `/admin/interviews?page=${safePage}`
-                              : "/admin/interviews",
+                              ? `${basePath}/interviews?page=${safePage}`
+                              : `${basePath}/interviews`,
                         },
                       });
                     }}
@@ -442,12 +440,12 @@ export function InterviewsPage({ go }: Props) {
                         onClick={(e) => {
                           e.stopPropagation();
                           saveInterviewSession(p.rawSession);
-                          navigate(`/admin/reports/${p.id}`, {
+                          navigate(`${basePath}/reports/${p.id}`, {
                             state: {
                               returnTo:
                                 safePage > 1
-                                  ? `/admin/interviews?page=${safePage}`
-                                  : "/admin/interviews",
+                                  ? `${basePath}/interviews?page=${safePage}`
+                                  : `${basePath}/interviews`,
                             },
                           });
                         }}
@@ -488,6 +486,8 @@ export function InterviewsPage({ go }: Props) {
 }
 
 export function ReportsPage({ go }: Props) {
+  const { user } = useAuth();
+  const basePath = getStaffBasePath(user?.role);
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<InterviewSession[]>(() =>
     getCachedAllSessions(),
@@ -617,7 +617,7 @@ export function ReportsPage({ go }: Props) {
       statusLabel: meta.hrLabel,
       onSelect: () => {
         saveInterviewSession(item.session);
-        navigate(`/admin/reports/${item.session.session_id}`);
+        navigate(`${basePath}/reports/${item.session.session_id}`);
       },
     };
   });
@@ -813,9 +813,12 @@ export function ReportsPage({ go }: Props) {
 }
 
 export function SettingsPage({ go }: Props) {
+  const { user } = useAuth();
   return (
     <Shell page="settings" go={go}>
-      <SettingsFormContent roleLabel="Quản trị viên" />
+      <SettingsFormContent
+        roleLabel={user?.role === "HR" ? "Nhà tuyển dụng" : "Quản trị viên"}
+      />
     </Shell>
   );
 }
@@ -1099,10 +1102,10 @@ export function AnalysisPage({ go }: Props) {
           <h3>Thông tin phiên</h3>
           <div className="candidate-summary">
             <span>AI</span>
-            <p>
+            <div>
               <b>Phỏng vấn thích ứng</b>
               <small>{session?.current_stage || "Đang chuẩn bị"}</small>
-            </p>
+            </div>
           </div>
           <dl>
             <div>
@@ -1165,6 +1168,15 @@ export function DeviceCheckPage({ go }: Props) {
   const [micLevel, setMicLevel] = useState(0);
   const [permissionError, setPermissionError] = useState("");
   const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const currentSessionId =
+    session?.session_id || sessionStorage.getItem("current_session_id") || "";
+  const [consentAccepted, setConsentAccepted] = useState(
+    () =>
+      Boolean(currentSessionId) &&
+      sessionStorage.getItem("interview_consent_session_id") ===
+        currentSessionId &&
+      sessionStorage.getItem("interview_consent_accepted") === "true",
+  );
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -1509,33 +1521,14 @@ export function DeviceCheckPage({ go }: Props) {
               autoPlay
               playsInline
               muted
-              className="meet-video"
-              style={{
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
-                transform: "scaleX(-1)",
-                display: "block",
-              }}
+              className="meet-video block h-full w-full -scale-x-100 object-cover"
             />
             {(!cameraActive || !cameraOn) && (
-              <div
-                className="meet-cam-off"
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  zIndex: 2,
-                  background: "#0f172a",
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
+              <div className="meet-cam-off absolute inset-0 z-[2] flex flex-col items-center justify-center bg-slate-900">
                 <div className="meet-cam-off-avatar">
                   {candidateName.slice(0, 2).toUpperCase()}
                 </div>
-                <p style={{ margin: 0, fontSize: "13px", color: "#cbd5e1" }}>
+                <p className="m-0 text-[13px] text-slate-300">
                   {permissionError
                     ? "Không có tín hiệu camera"
                     : "Camera đang tắt"}
@@ -1544,7 +1537,7 @@ export function DeviceCheckPage({ go }: Props) {
             )}
 
             {/* Candidate Tag & Mic Wave in corner */}
-            <div className="meet-name-tag" style={{ zIndex: 3 }}>
+            <div className="meet-name-tag z-[3]">
               <span>{candidateName}</span>
               {micOn && micActive && (
                 <div className="meet-mic-visualizer">
@@ -1568,7 +1561,7 @@ export function DeviceCheckPage({ go }: Props) {
             </div>
 
             {/* Meet Controls Bar (Mic, Camera) */}
-            <div className="meet-overlay-bottom" style={{ zIndex: 3 }}>
+            <div className="meet-overlay-bottom z-[3]">
               <div className="meet-controls-pill">
                 <button
                   type="button"
@@ -1678,23 +1671,11 @@ export function DeviceCheckPage({ go }: Props) {
             </p>
 
             {permissionError && (
-              <div
-                style={{
-                  background: "#fef2f2",
-                  border: "1px solid #fecaca",
-                  borderRadius: "10px",
-                  padding: "12px 14px",
-                  marginBottom: "18px",
-                  color: "#dc2626",
-                  fontSize: "12px",
-                  lineHeight: 1.5,
-                }}
-              >
+              <div className="mb-[18px] rounded-[10px] border border-red-200 bg-red-50 px-3.5 py-3 text-xs leading-relaxed text-red-600">
                 {permissionError}
-                <div style={{ marginTop: "8px" }}>
+                <div className="mt-2">
                   <button
-                    className="primary"
-                    style={{ fontSize: "11px", padding: "6px 12px" }}
+                    className="primary px-3 py-1.5 text-[11px]"
                     onClick={() => startStream()}
                   >
                     Thử lại cấp quyền
@@ -1754,7 +1735,7 @@ export function DeviceCheckPage({ go }: Props) {
                     {!micActive
                       ? "Chưa kết nối microphone"
                       : !micOn
-                        ? "Microphone đã tắt (Muted)"
+                        ? "Microphone đã tắt"
                         : micLevel > 5
                           ? "Đang nhận giọng nói tốt"
                           : "Hãy nói thử để kiểm tra âm lượng"}
@@ -1800,17 +1781,52 @@ export function DeviceCheckPage({ go }: Props) {
               </div>
             </div>
 
+            <label className="mt-3 mb-2 flex cursor-pointer items-start gap-2.5 rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-left text-xs text-zinc-700">
+              <input
+                type="checkbox"
+                checked={consentAccepted}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setConsentAccepted(checked);
+                  sessionStorage.setItem(
+                    "interview_consent_accepted",
+                    checked ? "true" : "false",
+                  );
+                  if (checked && currentSessionId) {
+                    sessionStorage.setItem(
+                      "interview_consent_session_id",
+                      currentSessionId,
+                    );
+                  } else {
+                    sessionStorage.removeItem("interview_consent_session_id");
+                  }
+                }}
+                className="mt-0.5 h-4 w-4 rounded border-zinc-300 accent-emerald-600"
+              />
+              <span>
+                Tôi đồng ý bật Camera, Micro và cho phép hệ thống ghi nhận video
+                âm thanh phục vụ chấm điểm và đánh giá tuyển dụng.
+              </span>
+            </label>
+
             <button
               type="button"
-              className="meet-join-btn"
+              className="meet-join-btn disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={!consentAccepted}
               onClick={handleJoin}
             >
-              <Video size={18} /> Tham gia phỏng vấn ngay
+              Tham gia phỏng vấn ngay
             </button>
             <button
               type="button"
               className="meet-back-btn"
-              onClick={() => go("start")}
+              onClick={() => {
+                if (window.history.length > 1) {
+                  window.history.back();
+                } else {
+                  go("start");
+                }
+              }}
             >
               Quay lại
             </button>
@@ -1826,12 +1842,10 @@ export function InterviewRoom({ go }: Props) {
   const reqIdRef = useRef(0);
   const isMountedRef = useRef(true);
   const isTogglingCamRef = useRef(false);
+  const hasFinalizedEvidenceRef = useRef(false);
 
   // Stop ALL video tracks so hardware webcam LED actually extinguishes & browser marks "Recently used"
   const stopAllVideoTracks = () => {
-    try {
-      clientGazeTracker.stop();
-    } catch {}
     const tracksToStop: MediaStreamTrack[] = [];
     if (streamRef.current) {
       streamRef.current.getVideoTracks().forEach((track) => {
@@ -1864,6 +1878,11 @@ export function InterviewRoom({ go }: Props) {
         localStorage.setItem(`gaze_result_${sessionId}`, JSON.stringify(res));
       }
     } catch {}
+    if (sessionVideoRecorder.active) {
+      try {
+        sessionVideoRecorder.abort();
+      } catch {}
+    }
     if (recognitionRef.current) {
       try {
         recognitionRef.current.stop();
@@ -1887,6 +1906,35 @@ export function InterviewRoom({ go }: Props) {
       videoRef.current.srcObject = null;
     }
     stopQuestionSpeech();
+  };
+
+  const finalizeAndUploadSessionVideo = async () => {
+    if (
+      hasFinalizedEvidenceRef.current ||
+      !sessionId ||
+      !sessionVideoRecorder.active
+    ) {
+      return;
+    }
+    hasFinalizedEvidenceRef.current = true;
+    setInRoomStatus("Đang đóng gói và lưu video lên máy chủ...");
+    try {
+      const recorded = await sessionVideoRecorder.stopAndFinalize();
+      if (recorded && recorded.blob.size > 0) {
+        setLocalSessionVideoPreview(
+          sessionId,
+          recorded.blob,
+          recorded.durationSec,
+        );
+        await uploadSessionEvidenceVideo(
+          sessionId,
+          recorded.blob,
+          recorded.durationSec,
+        );
+      }
+    } catch (uploadErr) {
+      console.warn("Could not upload full session evidence video:", uploadErr);
+    }
   };
 
   const initialCamPref =
@@ -1918,11 +1966,14 @@ export function InterviewRoom({ go }: Props) {
     "normal" | "warning" | "alert" | "calibrating"
   >("normal");
   const [readingWindow, setReadingWindow] = useState<boolean>(true);
+  const [tabSwitchCount, setTabSwitchCount] = useState(0);
+  const [tabWarning, setTabWarning] = useState(false);
 
   // AI Interview State
   const [session, setSession] = useState<InterviewSession | null>(() =>
     loadInterviewSession(),
   );
+  const gazeEnabled = session?.gaze_tracking_enabled !== false;
   const [sessionId, setSessionId] = useState(
     () =>
       session?.session_id || sessionStorage.getItem("current_session_id") || "",
@@ -1984,6 +2035,18 @@ export function InterviewRoom({ go }: Props) {
   useEffect(() => {
     const t = setInterval(() => setSecs((s) => s + 1), 1000);
     return () => clearInterval(t);
+  }, []);
+
+  // Tab-switch / focus-loss detection
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) {
+        setTabSwitchCount((c) => c + 1);
+        setTabWarning(true);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
 
   // Lớp A: Give candidate a 6-second reading grace window whenever a new question appears
@@ -2121,6 +2184,9 @@ export function InterviewRoom({ go }: Props) {
           } else {
             setMic(true);
           }
+          if (sessionId) {
+            sessionVideoRecorder.start(sessionId, null, audioStream);
+          }
           return;
         }
 
@@ -2165,14 +2231,21 @@ export function InterviewRoom({ go }: Props) {
           }
         }
 
-        try {
-          await clientGazeTracker.initialize();
-          if (videoRef.current && isMountedRef.current) {
-            clientGazeTracker.start(videoRef.current);
+        if (gazeEnabled) {
+          try {
+            await clientGazeTracker.initialize();
+            if (videoRef.current && isMountedRef.current) {
+              clientGazeTracker.start(videoRef.current);
+            }
+          } catch (gazeErr) {
+            console.warn("Gaze initialization note:", gazeErr);
+            setGazeStatus("Theo dõi hướng nhìn sẵn sàng");
           }
-        } catch (gazeErr) {
-          console.warn("Gaze initialization note:", gazeErr);
-          setGazeStatus("Theo dõi hướng nhìn sẵn sàng");
+        } else {
+          setGazeStatus("Giám sát hướng nhìn đã tắt cho JD này");
+        }
+        if (sessionId && isMountedRef.current) {
+          sessionVideoRecorder.start(sessionId, videoRef.current, stream);
         }
       } catch (err) {
         if (curReqId !== reqIdRef.current || !isMountedRef.current) return;
@@ -2233,6 +2306,7 @@ export function InterviewRoom({ go }: Props) {
         audio: true,
       });
       streamRef.current = audioStream;
+      sessionVideoRecorder.attachAudioStream(audioStream);
       setMic(true);
       setError("");
     } catch (e: any) {
@@ -2260,6 +2334,7 @@ export function InterviewRoom({ go }: Props) {
       sessionStorage.setItem("interview_camera_enabled", "false");
       setGazeStatus("Camera đã tắt • Ghi nhận rời khung hình");
       clientGazeTracker.setCameraDisabled(true);
+      sessionVideoRecorder.setVideoSource(null, true);
       stopAllVideoTracks();
     } else {
       // Turn camera ON: instant UI switch + fast acquisition
@@ -2293,12 +2368,19 @@ export function InterviewRoom({ go }: Props) {
           }
           try {
             if (videoRef.current) {
-              clientGazeTracker.start(videoRef.current, {
-                preserveSession: true,
-              });
+              if (gazeEnabled) {
+                clientGazeTracker.start(videoRef.current, {
+                  preserveSession: true,
+                });
+              }
+              sessionVideoRecorder.setVideoSource(videoRef.current, false);
             }
           } catch {}
-          setGazeStatus("Nhìn thẳng • Bình thường");
+          setGazeStatus(
+            gazeEnabled
+              ? "Nhìn thẳng • Bình thường"
+              : "Giám sát hướng nhìn đã tắt cho JD này",
+          );
         } else {
           newVStream.getTracks().forEach((t) => {
             try {
@@ -2317,9 +2399,16 @@ export function InterviewRoom({ go }: Props) {
     }
   };
 
-  const handleEndInterview = () => {
-    cleanupMedia();
-    go("report");
+  const handleEndInterview = async () => {
+    setEvaluating(true);
+    try {
+      await finalizeAndUploadSessionVideo();
+    } finally {
+      cleanupMedia();
+      setEvaluating(false);
+      setInRoomStatus("");
+      go("report");
+    }
   };
 
   const fmt = `${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`;
@@ -2378,6 +2467,7 @@ export function InterviewRoom({ go }: Props) {
 
       // Check if finished
       if (result.status === "completed" || !result.current_question) {
+        await finalizeAndUploadSessionVideo();
         cleanupMedia();
         sessionStorage.setItem("interview_completed", "true");
         go("report");
@@ -2575,10 +2665,6 @@ export function InterviewRoom({ go }: Props) {
           // Fallback: If Colab STT didn't return text, use Web Speech API live transcript
           if (!recognizedText.trim() && liveTranscriptRef.current.trim()) {
             recognizedText = liveTranscriptRef.current.trim();
-            console.log(
-              "Using Web Speech fallback transcript:",
-              recognizedText,
-            );
           }
 
           if (recognizedText && recognizedText.trim().length > 3) {
@@ -2651,9 +2737,8 @@ export function InterviewRoom({ go }: Props) {
           </p>
           <button
             type="button"
-            className="room-dock-primary"
+            className="room-dock-primary w-full justify-center"
             onClick={() => go("start")}
-            style={{ width: "100%", justifyContent: "center" }}
           >
             <span>Tạo phiên phỏng vấn mới</span>
             <ArrowRight size={16} />
@@ -2837,36 +2922,61 @@ export function InterviewRoom({ go }: Props) {
           )}
         </section>
 
-        {/* Inline error banner (only when needed) */}
-        {error && (
-          <div className="room-inline-alert" role="alert">
-            <span>{error}</span>
-            <div className="room-inline-alert-actions">
+        {/* Reserved feedback slot under video: status, errors, and focus warnings */}
+        <div className="flex min-h-[48px] w-full max-w-[760px] shrink-0 flex-col items-center justify-center gap-2">
+          {error && (
+            <div className="room-inline-alert w-full" role="alert">
+              <span>{error}</span>
+              <div className="room-inline-alert-actions">
+                <button
+                  type="button"
+                  className="room-alert-btn is-primary"
+                  onClick={retryMicrophone}
+                >
+                  Thử lại Micro
+                </button>
+                <button
+                  type="button"
+                  className="room-alert-btn"
+                  onClick={() => setShowTextInput(true)}
+                >
+                  Gõ văn bản
+                </button>
+              </div>
+            </div>
+          )}
+
+          {inRoomStatus && (
+            <div
+              className="room-eval-bar w-full"
+              role="status"
+              aria-live="polite"
+            >
+              <span className="room-spinner" />
+              <span>{inRoomStatus}</span>
+            </div>
+          )}
+
+          {tabWarning && tabSwitchCount > 0 && (
+            <div
+              className="flex w-full items-center justify-between gap-3 rounded-[10px] border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-900"
+              role="status"
+            >
+              <span>
+                <b>Cảnh báo:</b> Hệ thống ghi nhận bạn vừa rời khỏi cửa sổ phỏng
+                vấn ({tabSwitchCount} lần). Vui lòng giữ nguyên màn hình phỏng
+                vấn.
+              </span>
               <button
                 type="button"
-                className="room-alert-btn is-primary"
-                onClick={retryMicrophone}
+                onClick={() => setTabWarning(false)}
+                className="shrink-0 rounded-md px-2 py-0.5 font-medium text-amber-800 hover:bg-amber-100"
               >
-                Thử lại Micro
-              </button>
-              <button
-                type="button"
-                className="room-alert-btn"
-                onClick={() => setShowTextInput(true)}
-              >
-                Gõ văn bản
+                Đã hiểu
               </button>
             </div>
-          </div>
-        )}
-
-        {/* Inline evaluating status (only while STT/AI is running) */}
-        {inRoomStatus && (
-          <div className="room-eval-bar" role="status" aria-live="polite">
-            <span className="room-spinner" />
-            <span>{inRoomStatus}</span>
-          </div>
-        )}
+          )}
+        </div>
 
         {/* Clean Light Editorial Text Composer (only shown when user opts to type) */}
         {showTextInput && (
@@ -2955,9 +3065,7 @@ export function InterviewRoom({ go }: Props) {
             >
               <Mic size={16} />
               <span>
-                {uploading || evaluating
-                  ? "Đang xử lý…"
-                  : "Bắt đầu trả lời"}
+                {uploading || evaluating ? "Đang xử lý…" : "Bắt đầu trả lời"}
               </span>
             </button>
           ) : (

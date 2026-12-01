@@ -71,10 +71,11 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Prevent Radix UI scroll-lock from adding duplicate scrollbar compensation padding/margin */
+  /* Prevent Radix UI scroll-lock from breaking position:sticky or adding duplicate scrollbar compensation */
   body[data-scroll-locked] {
     margin-right: 0 !important;
     padding-right: 0 !important;
+    overflow: clip !important;
   }
 
   .tabular-nums {

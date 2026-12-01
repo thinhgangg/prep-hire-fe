@@ -1,4 +1,4 @@
-export type UserRole = 'ADMIN' | 'RECRUITER' | 'CANDIDATE'
+export type UserRole = 'ADMIN' | 'HR' | 'CANDIDATE'
 
 export type AuthUser = {
   id: string
@@ -16,6 +16,10 @@ export type AuthUser = {
 
 export const HOME_BY_ROLE: Record<UserRole, string> = {
   ADMIN: '/admin/dashboard',
-  RECRUITER: '/admin/dashboard',
+  HR: '/hr/dashboard',
   CANDIDATE: '/app',
+}
+
+export function getStaffBasePath(role?: UserRole | null): '/hr' | '/admin' {
+  return role === 'HR' ? '/hr' : '/admin'
 }

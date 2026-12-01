@@ -8,6 +8,7 @@ export {
 export {
   PageHeader,
   getVietnameseDateEyebrow,
+  getVietnameseGreeting,
 } from "@/components/layout/PageHeader";
 export {
   KpiCard as StatCard,
@@ -16,5 +17,9 @@ export {
 export { ScoreBadge } from "./ScoreBadge";
 export { StatusBadge, type UnifiedStatus } from "./StatusBadge";
 export { JobCard, type SharedJobCardProps } from "./JobCard";
+export {
+  JobDetailDrawer,
+  type JobDrawerSummary,
+} from "./JobDetailDrawer";
 export { SectionHeader, FilterToolbar, SearchInput } from "./SectionHeader";
 

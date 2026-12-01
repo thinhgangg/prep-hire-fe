@@ -21,6 +21,7 @@ import {
   SectionHeader,
   StatCard,
   getVietnameseDateEyebrow,
+  getVietnameseGreeting,
 } from "@/components/shared";
 import { AdminTrafficHistogramCard } from "@/components/dashboard/AdminTrafficHistogramCard";
 import { QualityDonutCard } from "@/components/dashboard/QualityDonutCard";
@@ -48,6 +49,7 @@ import {
   type InterviewSession,
 } from "./services/interviewApi";
 import { useAuth } from "./auth/AuthContext";
+import { getStaffBasePath } from "./auth/types";
 import { computeAiEvaluation } from "@/utils/aiEvaluation";
 export { AuthPage, Login } from "./auth/AuthPage";
 
@@ -57,8 +59,10 @@ export type Page =
   | "start"
   | "interviews"
   | "candidates"
+  | "accounts"
   | "jobs"
   | "reports"
+  | "system"
   | "settings"
   | "help"
   | "analysis"
@@ -69,6 +73,7 @@ export type Page =
 
 export function Dashboard({ go }: { go: (p: Page) => void }) {
   const { user } = useAuth();
+  const basePath = getStaffBasePath(user?.role);
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<InterviewSession[]>(() =>
     getCachedAllSessions(),
@@ -274,7 +279,7 @@ export function Dashboard({ go }: { go: (p: Page) => void }) {
       score: item.isCompleted ? item.eval.overallScore : null,
       onSelect: () => {
         saveInterviewSession(s);
-        navigate(`/admin/reports/${s.session_id}`);
+        navigate(`${basePath}/reports/${s.session_id}`);
       },
     };
   });
@@ -334,14 +339,14 @@ export function Dashboard({ go }: { go: (p: Page) => void }) {
     <AdminAppShell page="dashboard" go={go}>
       <PageHeader
         eyebrow={getVietnameseDateEyebrow()}
-        title={`Chào buổi sáng, ${user?.name || "Quản trị viên"}`}
+        title={`${getVietnameseGreeting()}, ${user?.name || (user?.role === "HR" ? "Nhà tuyển dụng" : "Quản trị viên")}`}
         description="Trung tâm điều hành tuyển dụng, theo dõi lưu lượng phỏng vấn và chất lượng ứng viên."
         action={
           <div className="flex items-center gap-2.5">
             <Button variant="outline" size="lg" onClick={handleExportCsv}>
               <Download /> Xuất CSV
             </Button>
-            <Button variant="brand" size="lg" onClick={() => go("reports")}>
+            <Button variant="default" size="lg" onClick={() => go("reports")}>
               <FileText /> Xem báo cáo
             </Button>
           </div>
@@ -451,8 +456,22 @@ export function Dashboard({ go }: { go: (p: Page) => void }) {
             label="Tỷ lệ hoàn thành"
             value={`${completionRate}%`}
             subtitle={`${completedCount} / ${evaluated.length} phiên đã hoàn tất`}
-            badgeText={completionRate >= 70 ? "Ổn định" : undefined}
-            badgeTone="success"
+            badgeText={
+              evaluated.length > 0
+                ? completionRate >= 70
+                  ? "Ổn định"
+                  : completionRate >= 40
+                    ? "Trung bình"
+                    : "Thấp"
+                : undefined
+            }
+            badgeTone={
+              completionRate >= 70
+                ? "success"
+                : completionRate >= 40
+                  ? "warning"
+                  : "destructive"
+            }
             icon={CheckCircle2}
             onClick={() => go("interviews")}
             actionTitle="Xem tiến độ phiên"
@@ -462,7 +481,7 @@ export function Dashboard({ go }: { go: (p: Page) => void }) {
             value={candidatesCount}
             subtitle={
               candidatesCount > 0
-                ? `TB ${(evaluated.length / candidatesCount).toFixed(1)} phiên / ứng viên`
+                ? `Trung bình ${(evaluated.length / candidatesCount).toFixed(1)} phiên / ứng viên`
                 : "Chưa có hồ sơ trong kỳ"
             }
             icon={Users}
@@ -559,7 +578,7 @@ export function Dashboard({ go }: { go: (p: Page) => void }) {
                       key={item.session.session_id}
                       onClick={() => {
                         saveInterviewSession(item.session);
-                        navigate(`/admin/reports/${item.session.session_id}`);
+                        navigate(`${basePath}/reports/${item.session.session_id}`);
                       }}
                       className="group flex cursor-pointer items-center justify-between gap-3 py-3 first:pt-1 last:pb-1 transition-colors"
                     >
@@ -621,7 +640,7 @@ export function Dashboard({ go }: { go: (p: Page) => void }) {
                       type="button"
                       onClick={() =>
                         navigate(
-                          `/admin/interviews?q=${encodeURIComponent(job.title)}`,
+                          `${basePath}/interviews?q=${encodeURIComponent(job.title)}`,
                         )
                       }
                       className="group flex w-full cursor-pointer items-center justify-between gap-3 border-0 bg-transparent px-0 py-3 text-left transition-colors first:pt-1 last:pb-1"
@@ -649,7 +668,7 @@ export function Dashboard({ go }: { go: (p: Page) => void }) {
                           <ScoreBadge
                             score={jobAvg}
                             mode="pill"
-                            prefix="TB "
+                            prefix="Trung bình"
                           />
                         )}
                         <ChevronRight className="h-4 w-4 text-zinc-300 transition-colors group-hover:text-zinc-700" />
@@ -671,7 +690,7 @@ export function Dashboard({ go }: { go: (p: Page) => void }) {
                     type="button"
                     onClick={() =>
                       navigate(
-                        `/admin/interviews?q=${encodeURIComponent("JD ứng viên tự tải lên")}`,
+                        `${basePath}/interviews?q=${encodeURIComponent("JD ứng viên tự tải lên")}`,
                       )
                     }
                     className="group flex w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent p-0 text-left text-[12px] text-zinc-500 transition-colors hover:text-zinc-900"

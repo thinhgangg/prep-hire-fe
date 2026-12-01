@@ -164,20 +164,20 @@ export function getIntegrityRankMeta(rank: IntegrityRank): {
 } {
   if (rank === "HIGH") {
     return {
-      label: "Cao (HIGH)",
+      label: "Cao",
       shortLabel: "HIGH",
       guidance: "Tốt, duy trì tập trung ổn định — không cần xem lại.",
     };
   }
   if (rank === "MEDIUM") {
     return {
-      label: "Trung bình (MEDIUM)",
+      label: "Trung bình",
       shortLabel: "MEDIUM",
       guidance: "Có dấu hiệu xao nhãng — HR nên lưu ý thêm khi đánh giá.",
     };
   }
   return {
-    label: "Thấp (LOW)",
+    label: "Thấp",
     shortLabel: "LOW",
     guidance: "HR nên xem lại video tại các mốc thời gian đã gắn cờ.",
   };
@@ -217,7 +217,10 @@ export function scoreQuestionIntegrity(
   }
 
   // Clamp penalized duration so unpenalizedDurationSec never goes negative
-  const effectivePenalizedSec = Math.min(totalDurationSec, penalizedDurationSec);
+  const effectivePenalizedSec = Math.min(
+    totalDurationSec,
+    penalizedDurationSec,
+  );
   const unpenalizedDurationSec = Math.max(
     0,
     totalDurationSec - effectivePenalizedSec,
@@ -231,7 +234,8 @@ export function scoreQuestionIntegrity(
       : 1;
 
   const rawPFocus =
-    unpenalizedDurationSec > 0 && straightRatio < INTEGRITY_RUBRIC.FOCUS_THRESHOLD
+    unpenalizedDurationSec > 0 &&
+    straightRatio < INTEGRITY_RUBRIC.FOCUS_THRESHOLD
       ? (INTEGRITY_RUBRIC.FOCUS_THRESHOLD - straightRatio) *
         INTEGRITY_RUBRIC.FOCUS_PENALTY_MULTIPLIER
       : 0;
@@ -303,4 +307,3 @@ export function scoreSessionIntegrity(
     disclaimer: INTEGRITY_DISCLAIMER,
   };
 }
-

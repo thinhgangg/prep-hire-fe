@@ -24,10 +24,12 @@ import {
   AppShell,
   FilterToolbar,
   JobCard,
+  JobDetailDrawer,
   PageHeader,
   ScoreBadge,
   StatCard,
   getVietnameseDateEyebrow,
+  getVietnameseGreeting,
 } from "@/components/shared";
 import { HelpCenterContent } from "@/components/layout/HelpCenterContent";
 import { UserScoreProgressCard } from "@/components/dashboard/UserScoreProgressCard";
@@ -78,11 +80,7 @@ import {
   saveCvAnalysis,
   saveInterviewSession,
 } from "../services/interviewApi";
-import {
-  fetchRealJobs,
-  getCachedRealJobs,
-  DbJob,
-} from "../services/jobApi";
+import { fetchRealJobs, getCachedRealJobs, DbJob } from "../services/jobApi";
 
 // Helper to calculate genuine match between candidate's analyzed CV skills and job requirements
 function calculateCvSkillMatch(
@@ -254,6 +252,8 @@ export function CandidateHome() {
   const progressMetrics = buildUserScoreProgressData(evaluated, 10);
   const highestScore =
     progressMetrics.completedCount > 0 ? progressMetrics.highestScore : null;
+  const highestScoreMeta =
+    highestScore !== null ? getScoreMeta(highestScore) : null;
   const completedSessionsCount = progressMetrics.completedCount;
   const incompleteSessionsCount = Math.max(
     0,
@@ -310,7 +310,7 @@ export function CandidateHome() {
     <CandidateLayout active="/app">
       <PageHeader
         eyebrow={getVietnameseDateEyebrow()}
-        title={`Chào buổi sáng, ${user?.name || "Ứng viên"}`}
+        title={`${getVietnameseGreeting()}, ${user?.name || "Ứng viên"}`}
         description="Quản lý lộ trình luyện tập phỏng vấn và theo dõi tiến bộ qua từng phiên."
         action={
           <div className="flex items-center gap-2.5">
@@ -322,7 +322,7 @@ export function CandidateHome() {
               Kiểm tra thiết bị
             </Button>
             <Button
-              variant="brand"
+              variant="default"
               size="lg"
               onClick={() => nav("/app/interviews/new")}
             >
@@ -365,6 +365,8 @@ export function CandidateHome() {
                 ? "Thành tích tốt nhất (/100)"
                 : "Hoàn thành phiên đầu tiên"
             }
+            badgeText={highestScoreMeta?.label}
+            badgeTone={highestScoreMeta?.badgeTone ?? "neutral"}
             icon={Trophy}
             onClick={() => nav("/app/results")}
             actionTitle="Xem kết quả chi tiết"
@@ -450,6 +452,7 @@ export function CandidateJobs() {
   const [locationFilter, setLocationFilter] = useState("all");
   const [levelFilter, setLevelFilter] = useState("all");
   const [jobs, setJobs] = useState<any[]>([]);
+  const [selectedJob, setSelectedJob] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const currentPage = Math.max(
     1,
@@ -465,7 +468,7 @@ export function CandidateJobs() {
 
   useEffect(() => {
     const cvAnalysis = loadCvAnalysis();
-    fetchRealJobs()
+    fetchRealJobs(true)
       .then((realList) => {
         if (realList && realList.length > 0) {
           const mapped = realList.map((j) => {
@@ -530,7 +533,10 @@ export function CandidateJobs() {
     for (const j of jobs) {
       if (!j.location) continue;
       // Extract primary city if formatted as "Quận X, Hà Nội"
-      const parts = j.location.split(",").map((p: string) => p.trim()).filter(Boolean);
+      const parts = j.location
+        .split(",")
+        .map((p: string) => p.trim())
+        .filter(Boolean);
       const city = parts.length > 1 ? parts[parts.length - 1] : parts[0];
       if (!city) continue;
       const key = city.toLowerCase();
@@ -694,6 +700,8 @@ export function CandidateJobs() {
                 location={j.location}
                 level={j.level}
                 skills={j.skills}
+                selected={selectedJob?.id === j.id}
+                onClick={() => setSelectedJob(j)}
                 footer={
                   <>
                     {j.match !== null ? (
@@ -739,12 +747,50 @@ export function CandidateJobs() {
           />
         </>
       )}
+
+      <JobDetailDrawer
+        job={selectedJob}
+        onClose={() => setSelectedJob(null)}
+        footer={() =>
+          selectedJob ? (
+            <div className="flex items-center justify-between gap-3">
+              {selectedJob.match !== null && selectedJob.match !== undefined ? (
+                <Badge
+                  variant="success"
+                  className="whitespace-nowrap rounded-full px-3 py-1 text-xs"
+                >
+                  Độ phù hợp CV: {selectedJob.match}%
+                </Badge>
+              ) : (
+                <span className="text-xs text-zinc-500">
+                  Sẵn sàng luyện phỏng vấn AI
+                </span>
+              )}
+              <Button
+                variant="default"
+                size="lg"
+                onClick={() => {
+                  sessionStorage.setItem(
+                    "candidate_selected_job_id",
+                    String(selectedJob.id),
+                  );
+                  setSelectedJob(null);
+                  nav("/app/interviews/new");
+                }}
+              >
+                Bắt đầu phỏng vấn <ArrowRight className="h-4 w-4" />
+              </Button>
+            </div>
+          ) : null
+        }
+      />
     </CandidateLayout>
   );
 }
 
 export function CandidateCreateInterview() {
   const nav = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const [file, setFile] = useState<File | null>(null);
 
@@ -754,7 +800,11 @@ export function CandidateCreateInterview() {
   });
   const [query, setQuery] = useState("");
   const [drag, setDrag] = useState(false);
-  const [started, setStarted] = useState(false);
+  const [started, setStarted] = useState(
+    () =>
+      searchParams.get("ready") === "1" &&
+      Boolean(sessionStorage.getItem("current_session_id")),
+  );
   const [jobList, setJobList] = useState<DbJob[]>(() => getCachedRealJobs());
   const [loading, setLoading] = useState(
     () => getCachedRealJobs().length === 0,
@@ -775,7 +825,7 @@ export function CandidateCreateInterview() {
   const jdInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    fetchRealJobs().then((jobs) => {
+    fetchRealJobs(true).then((jobs) => {
       setJobList(jobs);
       setLoading(false);
     });
@@ -894,6 +944,8 @@ export function CandidateCreateInterview() {
           String(session.max_questions || numQuestions),
         );
         sessionStorage.removeItem("interview_turns_history");
+        sessionStorage.removeItem("interview_consent_accepted");
+        sessionStorage.removeItem("interview_consent_session_id");
         sessionStorage.setItem("selected_job_title", effectiveJob.title);
         sessionStorage.setItem("selected_job_company", effectiveJob.company);
         if (file) {
@@ -901,6 +953,7 @@ export function CandidateCreateInterview() {
         }
       }
       setStarted(true);
+      setSearchParams({ ready: "1" }, { replace: true });
     } catch (err: any) {
       console.error("Session create failed:", err);
       setSessionError(
@@ -912,47 +965,116 @@ export function CandidateCreateInterview() {
   };
 
   if (started) {
+    const jobTitleDisplay =
+      effectiveJob?.title ||
+      sessionStorage.getItem("selected_job_title") ||
+      "Chưa xác định";
+    const jobCompanyDisplay =
+      effectiveJob?.company ||
+      sessionStorage.getItem("selected_job_company") ||
+      "Phỏng vấn thực hành";
+    const cvDisplayName =
+      file?.name ||
+      sessionStorage.getItem("selected_cv_name") ||
+      "Hồ sơ CV đã tải lên";
+    const displayNumQuestions =
+      Number(sessionStorage.getItem("total_questions")) || numQuestions;
+    const estMinLow = displayNumQuestions * 2;
+    const estMinHigh = displayNumQuestions * 3;
+
     return (
       <CandidateLayout active="/app/interviews/new">
-        <div className="mx-auto max-w-xl py-8">
-          <Card className="rounded-2xl border border-zinc-200 bg-white p-8 text-center">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-600">
-              <Check className="h-7 w-7" />
-            </div>
-            <Badge variant="success" className="mb-3 rounded-full px-3 py-1">
-              <CheckCircle2 className="h-3.5 w-3.5" /> SẴN SÀNG PHỎNG VẤN
-            </Badge>
-            <h1 className="m-0 text-2xl font-bold tracking-tight text-zinc-950">
-              Bộ câu hỏi đã được tạo riêng cho bạn
-            </h1>
-            <p className="mt-2.5 text-sm leading-relaxed text-zinc-500">
-              Hệ thống đã phân tích hồ sơ CV của bạn và đối chiếu với vị trí{" "}
-              <b className="text-zinc-900">{effectiveJob?.title}</b> (
-              {effectiveJob?.company}) để chuẩn bị bộ {numQuestions} câu hỏi sát
-              thực tế nhất.
-            </p>
-
-            <div className="mt-6 space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 text-left">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-zinc-500">Hồ sơ ứng viên & Vị trí</span>
-                <span className="font-semibold text-emerald-600">Hoàn tất</span>
+        <div className="mx-auto max-w-3xl py-6">
+          <Card className="rounded-2xl border border-zinc-200 bg-white p-6 sm:p-8">
+            <div className="text-center">
+              <div className="mx-auto mb-3.5 flex h-12 w-12 items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-600">
+                <Check className="h-6 w-6" />
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-200">
-                <div className="h-full w-full rounded-full bg-emerald-600" />
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-zinc-500">Bộ câu hỏi AI</span>
-                <span className="font-semibold text-zinc-900">
-                  Đã tuyển chọn ({numQuestions} câu)
-                </span>
-              </div>
+              <Badge variant="success" className="mb-3 rounded-full px-3 py-1">
+                <CheckCircle2 className="h-3.5 w-3.5" /> SẴN SÀNG PHỎNG VẤN
+              </Badge>
+              <h1 className="m-0 text-2xl font-bold tracking-tight text-zinc-950">
+                Bộ câu hỏi đã được tạo riêng cho bạn
+              </h1>
+              <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-zinc-500">
+                Hệ thống đã đối chiếu CV với yêu cầu vị trí để chuẩn bị sẵn{" "}
+                <span className="font-medium text-zinc-900">
+                  {displayNumQuestions} câu hỏi
+                </span>{" "}
+                phù hợp nhất cho buổi phỏng vấn.
+              </p>
             </div>
 
-            <div className="mt-6 flex flex-col gap-2.5">
+            {/* Session Summary Grid */}
+            <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-3.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-500">
+                  <BriefcaseBusiness className="h-3.5 w-3.5 text-zinc-400" />
+                  Vị trí ứng tuyển
+                </div>
+                <div className="mt-1.5 truncate text-sm font-semibold text-zinc-900">
+                  {jobTitleDisplay}
+                </div>
+                <div className="mt-0.5 truncate text-xs text-zinc-500">
+                  {jobCompanyDisplay}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-3.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-500">
+                  <FileText className="h-3.5 w-3.5 text-zinc-400" />
+                  Hồ sơ sử dụng
+                </div>
+                <div
+                  title={cvDisplayName}
+                  className="mt-1.5 truncate text-sm font-semibold text-zinc-900"
+                >
+                  {cvDisplayName}
+                </div>
+                <div className="mt-0.5 text-xs text-emerald-600">
+                  Đã phân tích hồ sơ
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-3.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-500">
+                  <Clock3 className="h-3.5 w-3.5 text-zinc-400" />
+                  Quy mô & thời lượng
+                </div>
+                <div className="mt-1.5 text-sm font-semibold text-zinc-900">
+                  {displayNumQuestions} câu hỏi AI
+                </div>
+                <div className="mt-0.5 text-xs text-zinc-500">
+                  Dự kiến ~{estMinLow}–{estMinHigh} phút
+                </div>
+              </div>
+            </div>
+
+            {/* Quick Checklist */}
+            <div className="mt-4 rounded-xl border border-zinc-200/80 bg-white p-4">
+              <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-zinc-800">
+                Lưu ý nhanh trước khi vào phòng
+              </div>
+              <ul className="m-0 space-y-1.5 pl-4 text-xs leading-relaxed text-zinc-600">
+                <li>
+                  Kiểm tra Camera và Micro hoạt động ổn định ở bước tiếp theo.
+                </li>
+                <li>
+                  Giữ màn hình phỏng vấn luôn hiển thị, hạn chế chuyển tab hoặc
+                  rời khung hình.
+                </li>
+                <li>
+                  Chọn không gian yên tĩnh, đủ ánh sáng để AI nhận diện giọng
+                  nói và hình ảnh chính xác.
+                </li>
+              </ul>
+            </div>
+
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row-reverse">
               <Button
-                variant="brand"
+                variant="default"
                 size="lg"
-                className="h-11 w-full"
+                className="h-11 flex-1"
                 onClick={() => nav("/app/interviews/device-check")}
               >
                 Vào kiểm tra thiết bị & phỏng vấn ngay{" "}
@@ -961,10 +1083,13 @@ export function CandidateCreateInterview() {
               <Button
                 variant="outline"
                 size="lg"
-                className="h-10 w-full"
-                onClick={() => setStarted(false)}
+                className="h-11 sm:w-auto"
+                onClick={() => {
+                  setStarted(false);
+                  setSearchParams({}, { replace: true });
+                }}
               >
-                Quay lại chỉnh sửa hồ sơ
+                Tạo cấu hình khác
               </Button>
             </div>
           </Card>
@@ -1034,19 +1159,14 @@ export function CandidateCreateInterview() {
           {/* Section 01: CV */}
           <Card className="rounded-2xl border border-zinc-200 bg-white p-6">
             <div className="mb-4 flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
+              <div className="flex items-center gap-3">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-xs font-semibold text-white">
                   01
                 </span>
-                <div>
-                  <h2 className="m-0 text-base font-semibold text-zinc-950">
-                    Hồ sơ ứng viên
-                  </h2>
-                  <p className="m-0 mt-0.5 text-xs text-zinc-500">
-                    Tải lên tệp CV của bạn (PDF, DOCX, TXT) để hệ thống phân tích
-                    và đặt câu hỏi phù hợp.
-                  </p>
-                </div>
+
+                <h2 className="m-0 text-base font-semibold text-zinc-950">
+                  Hồ sơ ứng viên
+                </h2>
               </div>
               {hasCvSelected && (
                 <Badge variant="success" className="shrink-0 rounded-full">
@@ -1109,9 +1229,6 @@ export function CandidateCreateInterview() {
                     đọc & sinh câu hỏi riêng
                   </div>
                 </div>
-                <Badge variant="success" className="rounded-full">
-                  <Check className="h-3 w-3" /> Sẵn sàng
-                </Badge>
                 <button
                   type="button"
                   onClick={() => setFile(null)}
@@ -1127,19 +1244,14 @@ export function CandidateCreateInterview() {
           {/* Section 02: Job Selection or Custom Upload */}
           <Card className="rounded-2xl border border-zinc-200 bg-white p-6">
             <div className="mb-4 flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
+              <div className="flex items-center gap-3">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-xs font-semibold text-white">
                   02
                 </span>
-                <div>
-                  <h2 className="m-0 text-base font-semibold text-zinc-950">
-                    Chọn vị trí tuyển dụng
-                  </h2>
-                  <p className="m-0 mt-0.5 text-xs text-zinc-500">
-                    Chọn công việc có sẵn từ hệ thống hoặc tải lên bản mô tả
-                    công việc (JD) bên ngoài.
-                  </p>
-                </div>
+
+                <h2 className="m-0 text-base font-semibold text-zinc-950">
+                  Chọn vị trí tuyển dụng
+                </h2>
               </div>
               {hasJobSelected && (
                 <Badge variant="success" className="shrink-0 rounded-full">
@@ -1155,10 +1267,10 @@ export function CandidateCreateInterview() {
             >
               <TabsList>
                 <TabsTrigger value="system" className="gap-1.5">
-                  Chọn từ kho dữ liệu
+                  Kho dữ liệu
                 </TabsTrigger>
                 <TabsTrigger value="upload" className="gap-1.5">
-                  Tải lên / Nhập Job ngoài
+                  Tải lên JD
                 </TabsTrigger>
               </TabsList>
             </Tabs>
@@ -1278,17 +1390,21 @@ export function CandidateCreateInterview() {
                         handleJdFileChange(e.target.files?.[0] || null)
                       }
                     />
-                    <UploadCloud className="mb-2 h-6 w-6 text-zinc-500" />
-                    <div className="text-sm font-semibold text-zinc-900">
-                      Kéo & thả file JD (Mô tả công việc) vào đây
+                    <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-700">
+                      <UploadCloud className="h-5 w-5" />
                     </div>
-                    <div className="mt-0.5 text-xs text-zinc-500">
+                    <h3 className="m-0 text-sm font-semibold text-zinc-950">
+                      Kéo & thả CV của bạn vào đây
+                    </h3>
+                    <p className="m-0 mt-1 text-xs text-zinc-500">
                       hoặc{" "}
                       <span className="font-semibold text-emerald-600">
                         chọn tệp từ máy tính
-                      </span>{" "}
-                      (PDF, DOCX, TXT · Tối đa 10MB)
-                    </div>
+                      </span>
+                    </p>
+                    <small className="mt-2 text-[11px] text-zinc-400">
+                      Hỗ trợ PDF, DOCX, TXT · Tối đa 10MB
+                    </small>
                   </div>
                 ) : (
                   <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5">
@@ -1345,11 +1461,11 @@ export function CandidateCreateInterview() {
 
                 <div className="space-y-1.5">
                   <Label htmlFor="custom-jd-text">
-                    Nội dung mô tả công việc (JD)
+                    Nội dung mô tả công việc
                   </Label>
                   <Textarea
                     id="custom-jd-text"
-                    rows={4}
+                    rows={15}
                     placeholder="Dán nội dung chi tiết bài tuyển dụng, trách nhiệm hoặc kỹ năng yêu cầu vào đây để AI phân tích..."
                     value={customJdText}
                     onChange={(e) => setCustomJdText(e.target.value)}
@@ -1443,7 +1559,7 @@ export function CandidateCreateInterview() {
         <aside className="lg:col-span-4">
           <Card className="sticky top-6 rounded-2xl border border-zinc-200 bg-white p-6">
             <Badge variant="outline" className="mb-3">
-              <ClipboardList className="h-3.5 w-3.5 text-emerald-600" /> TÓM TẮT
+              TÓM TẮT
             </Badge>
             <h3 className="m-0 text-lg font-semibold text-zinc-950">
               Buổi phỏng vấn của bạn
@@ -1452,7 +1568,7 @@ export function CandidateCreateInterview() {
             <div className="mt-5 space-y-4 divide-y divide-zinc-100">
               <div className={file ? "" : "opacity-65"}>
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                  01 · Hồ sơ (CV)
+                  01 · Hồ sơ
                 </div>
                 {file ? (
                   <div className="mt-2 flex items-center gap-2.5">
@@ -1518,7 +1634,7 @@ export function CandidateCreateInterview() {
             )}
 
             <Button
-              variant="brand"
+              variant="default"
               size="lg"
               className="mt-5 h-11 w-full"
               disabled={!hasCvSelected || !effectiveJob || creatingSession}
@@ -1640,16 +1756,59 @@ export function CandidateResults() {
   );
   const incompleteCount = evaluated.length - completedItems.length;
   const latestCompleted = completedItems[0] || null;
-  const latestScore = latestCompleted ? latestCompleted.eval.overallScore : null;
+  const latestScore = latestCompleted
+    ? latestCompleted.eval.overallScore
+    : null;
   const latestTier = latestScore !== null ? getScoreMeta(latestScore) : null;
   const latestDateSubtitle = latestCompleted?.session.created_at
     ? `Phiên ngày ${new Date(latestCompleted.session.created_at).toLocaleDateString("vi-VN")}`
     : undefined;
 
-  const topComp = latestCompleted?.eval.competencies?.[0] || null;
+  const bestCompleted = useMemo(() => {
+    if (completedItems.length === 0) return null;
+    return completedItems.reduce((best, item) =>
+      item.eval.overallScore > best.eval.overallScore ? item : best,
+    );
+  }, [completedItems]);
+  const bestScore = bestCompleted ? bestCompleted.eval.overallScore : null;
+  const bestTier = bestScore !== null ? getScoreMeta(bestScore) : null;
+  const bestSubtitle = bestCompleted ? bestCompleted.jobTitle : undefined;
+
+  const topComp = useMemo(() => {
+    if (completedItems.length === 0) return null;
+    const totals = new Map<
+      string,
+      { label: string; sum: number; count: number }
+    >();
+    for (const item of completedItems) {
+      for (const comp of item.eval.competencies || []) {
+        const prev = totals.get(comp.label);
+        if (prev) {
+          prev.sum += comp.score;
+          prev.count += 1;
+        } else {
+          totals.set(comp.label, {
+            label: comp.label,
+            sum: comp.score,
+            count: 1,
+          });
+        }
+      }
+    }
+    const averaged = Array.from(totals.values()).map((entry) => ({
+      label: entry.label,
+      score: entry.sum / entry.count,
+    }));
+    if (averaged.length === 0) return null;
+    return averaged.sort((a, b) => b.score - a.score)[0];
+  }, [completedItems]);
   const topCompetency = topComp?.label?.split("&")?.[0]?.trim() || null;
   const topScore = topComp ? Math.round(topComp.score) : null;
   const topTier = topScore !== null ? getScoreMeta(topScore) : null;
+  const topSubtitle =
+    topComp && completedItems.length > 0
+      ? `Trung bình qua ${completedItems.length} phiên`
+      : undefined;
 
   // Filter & sort list
   const filteredItems = useMemo(() => {
@@ -1657,7 +1816,15 @@ export function CandidateResults() {
     const filtered = evaluated.filter((item) => {
       if (statusFilter === "completed" && !item.isCompleted) return false;
       if (statusFilter === "incomplete" && item.isCompleted) return false;
-      if (q && !item.jobTitle.toLowerCase().includes(q)) return false;
+      if (q) {
+        const company =
+          (item.session.job_profile_json as any)?.company ||
+          (item.session.job_profile_json as any)?.company_name ||
+          "";
+        const matchesTitle = item.jobTitle.toLowerCase().includes(q);
+        const matchesCompany = String(company).toLowerCase().includes(q);
+        if (!matchesTitle && !matchesCompany) return false;
+      }
       return true;
     });
 
@@ -1668,8 +1835,12 @@ export function CandidateResults() {
         return bv - av || b.timestamp - a.timestamp;
       }
       if (sortBy === "score_asc") {
-        const av = a.isCompleted ? a.eval.overallScore : Number.POSITIVE_INFINITY;
-        const bv = b.isCompleted ? b.eval.overallScore : Number.POSITIVE_INFINITY;
+        const av = a.isCompleted
+          ? a.eval.overallScore
+          : Number.POSITIVE_INFINITY;
+        const bv = b.isCompleted
+          ? b.eval.overallScore
+          : Number.POSITIVE_INFINITY;
         return av - bv || b.timestamp - a.timestamp;
       }
       return b.timestamp - a.timestamp;
@@ -1786,7 +1957,7 @@ export function CandidateResults() {
         description="Theo dõi sự tiến bộ và chi tiết đánh giá qua từng phiên phỏng vấn."
         action={
           <Button
-            variant="brand"
+            variant="default"
             size="lg"
             onClick={() => nav("/app/interviews/new")}
           >
@@ -1796,8 +1967,16 @@ export function CandidateResults() {
       />
 
       <div className="space-y-5">
-        {/* 3 Unified KPI Cards */}
-        <section className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+        {/* 4 Unified KPI Cards */}
+        <section className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard
+            label="Điểm cao nhất"
+            value={bestScore !== null ? bestScore : "—"}
+            subtitle={bestSubtitle}
+            badgeText={bestTier?.label}
+            badgeTone={bestTier?.badgeTone ?? "neutral"}
+            icon={Trophy}
+          />
           <StatCard
             label="Điểm gần nhất"
             value={latestScore !== null ? latestScore : "—"}
@@ -1807,7 +1986,7 @@ export function CandidateResults() {
             icon={Gauge}
           />
           <StatCard
-            label="Phỏng vấn hoàn thành"
+            label="Phỏng vấn đã hoàn thành"
             value={completedItems.length}
             subtitle={
               incompleteCount > 0
@@ -1819,6 +1998,7 @@ export function CandidateResults() {
           <StatCard
             label="Năng lực nổi bật"
             value={topCompetency || "—"}
+            subtitle={topSubtitle}
             badgeText={topScore !== null ? `${topScore}/100` : undefined}
             badgeTone={topTier?.badgeTone ?? "neutral"}
             icon={Award}
@@ -1934,7 +2114,7 @@ export function CandidateResults() {
                 lưu lại kết quả tiến bộ của bạn.
               </p>
               <Button
-                variant="brand"
+                variant="default"
                 className="mt-5"
                 onClick={() => nav("/app/interviews/new")}
               >
@@ -1955,6 +2135,10 @@ export function CandidateResults() {
               const score = item.eval.overallScore;
               const isResuming = resumingId === s.session_id;
               const isDeleting = deletingId === s.session_id;
+              const companyName =
+                (s.job_profile_json as any)?.company ||
+                (s.job_profile_json as any)?.company_name ||
+                "";
 
               return (
                 <Card
@@ -1984,6 +2168,14 @@ export function CandidateResults() {
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
                         <span>{dateStr}</span>
+                        {companyName && (
+                          <>
+                            <span className="text-zinc-300">·</span>
+                            <span className="font-medium text-zinc-600">
+                              {companyName}
+                            </span>
+                          </>
+                        )}
                         <span className="text-zinc-300">·</span>
                         <span>
                           {maxQ > 0
@@ -2052,7 +2244,8 @@ export function CandidateResults() {
                               </>
                             ) : (
                               <>
-                                Tiếp tục <ChevronRight className="h-3.5 w-3.5" />
+                                Tiếp tục{" "}
+                                <ChevronRight className="h-3.5 w-3.5" />
                               </>
                             )}
                           </Button>

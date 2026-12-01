@@ -5,6 +5,7 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { toast } from "@/components/ui/toast";
 import { useAuth } from "./AuthContext";
 import { HOME_BY_ROLE, type AuthUser } from "./types";
 
@@ -41,8 +42,7 @@ function resolvePostAuthDestination(
   fromPath?: string,
 ): string {
   if (fromPath && fromPath !== "/login" && fromPath !== "/register") {
-    const isAdminUser =
-      authUser.role === "ADMIN" || authUser.role === "RECRUITER";
+    const isAdminUser = authUser.role === "ADMIN" || authUser.role === "HR";
     if (isAdminUser && fromPath.startsWith("/admin")) return fromPath;
     if (authUser.role === "CANDIDATE" && fromPath.startsWith("/app")) {
       return fromPath;
@@ -134,6 +134,7 @@ export function AuthPage({
     setBusy(true);
     try {
       const authUser = await login(identifier.trim(), password);
+      toast.success(`Đăng nhập thành công. Chào mừng ${authUser.name}!`);
       navigateAfterAuth(authUser);
     } catch (err: unknown) {
       const msg =
@@ -141,6 +142,7 @@ export function AuthPage({
           ? err.message
           : "Tên đăng nhập hoặc mật khẩu không chính xác.";
       setFormError(msg);
+      toast.error(msg);
     } finally {
       setBusy(false);
     }
@@ -173,6 +175,7 @@ export function AuthPage({
     setBusy(true);
     try {
       const authUser = await register(email.trim(), password, name.trim());
+      toast.success(`Đăng ký tài khoản thành công. Chào mừng ${authUser.name}!`);
       navigateAfterAuth(authUser);
     } catch (err: unknown) {
       const msg =
@@ -180,6 +183,7 @@ export function AuthPage({
           ? err.message
           : "Không thể tạo tài khoản. Vui lòng thử lại.";
       setFormError(msg);
+      toast.error(msg);
     } finally {
       setBusy(false);
     }
@@ -205,16 +209,9 @@ export function AuthPage({
 
         {/* Focused Editorial Auth Card */}
         <section className="rounded-2xl border border-zinc-200/90 bg-white p-7 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_12px_32px_-16px_rgba(0,0,0,0.07)] sm:p-8">
-          <div className="mb-6">
-            <h1 className="m-0 text-[21px] font-semibold leading-tight tracking-[-0.02em] text-zinc-950">
-              {isRegister ? "Tạo tài khoản" : "Đăng nhập"}
-            </h1>
-            <p className="mt-1.5 mb-0 text-[13.5px] leading-relaxed text-zinc-500">
-              {isRegister
-                ? "Bắt đầu luyện phỏng vấn theo CV và xem báo cáo đánh giá."
-                : "Nhập thông tin tài khoản để tiếp tục."}
-            </p>
-          </div>
+          <h1 className="mb-6 text-center text-[21px] font-semibold leading-tight tracking-[-0.02em] text-zinc-950">
+            {isRegister ? "Tạo tài khoản" : "Đăng nhập"}
+          </h1>
 
           {formError && (
             <div

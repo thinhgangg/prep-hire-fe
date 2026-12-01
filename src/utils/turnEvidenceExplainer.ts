@@ -83,27 +83,37 @@ const COMPETENCY_META: Record<
   technical_knowledge: {
     label: "Kiến thức chuyên môn & Kỹ thuật",
     mappedKey: "technical_knowledge",
-    weightPct: Math.round((EXPORTED_OVERALL_WEIGHTS.technical_knowledge || 0.25) * 100),
+    weightPct: Math.round(
+      (EXPORTED_OVERALL_WEIGHTS.technical_knowledge || 0.25) * 100,
+    ),
   },
   problem_solving: {
     label: "Giải quyết vấn đề & Tư duy",
     mappedKey: "problem_solving",
-    weightPct: Math.round((EXPORTED_OVERALL_WEIGHTS.problem_solving || 0.25) * 100),
+    weightPct: Math.round(
+      (EXPORTED_OVERALL_WEIGHTS.problem_solving || 0.25) * 100,
+    ),
   },
   experience_evidence: {
     label: "Kinh nghiệm thực chiến & Dẫn chứng",
     mappedKey: "experience_evidence",
-    weightPct: Math.round((EXPORTED_OVERALL_WEIGHTS.experience_evidence || 0.2) * 100),
+    weightPct: Math.round(
+      (EXPORTED_OVERALL_WEIGHTS.experience_evidence || 0.2) * 100,
+    ),
   },
   communication: {
     label: "Kỹ năng giao tiếp & Trình bày",
     mappedKey: "communication",
-    weightPct: Math.round((EXPORTED_OVERALL_WEIGHTS.communication || 0.15) * 100),
+    weightPct: Math.round(
+      (EXPORTED_OVERALL_WEIGHTS.communication || 0.15) * 100,
+    ),
   },
   role_relevance: {
     label: "Độ phù hợp công việc (JD)",
     mappedKey: "role_relevance",
-    weightPct: Math.round((EXPORTED_OVERALL_WEIGHTS.role_relevance || 0.15) * 100),
+    weightPct: Math.round(
+      (EXPORTED_OVERALL_WEIGHTS.role_relevance || 0.15) * 100,
+    ),
   },
   learning_adaptability: {
     label: "Khả năng học hỏi & Thích ứng",
@@ -113,7 +123,9 @@ const COMPETENCY_META: Record<
   overall_readiness: {
     label: "Độ phù hợp & Sẵn sàng nhận việc",
     mappedKey: "role_relevance",
-    weightPct: Math.round((EXPORTED_OVERALL_WEIGHTS.role_relevance || 0.15) * 100),
+    weightPct: Math.round(
+      (EXPORTED_OVERALL_WEIGHTS.role_relevance || 0.15) * 100,
+    ),
   },
 };
 
@@ -130,17 +142,41 @@ const MICRO_CRITERIA_META: Record<string, { label: string; order: number }> = {
 const DEFAULT_CRITERIA_ORDER = Object.keys(MICRO_CRITERIA_META);
 
 const ASR_PHONETIC_TECH_ALIASES: { pattern: RegExp; canonical: string }[] = [
-  { pattern: /\b(guest\s*post\s*boot\s*delete|get\s*post\s*put\s*delete)\b/i, canonical: "GET / POST / PUT / DELETE" },
+  {
+    pattern: /\b(guest\s*post\s*boot\s*delete|get\s*post\s*put\s*delete)\b/i,
+    canonical: "GET / POST / PUT / DELETE",
+  },
   { pattern: /\b(crod|crud)\b/i, canonical: "CRUD" },
   { pattern: /\b(restful|rest\s*api|api)\b/i, canonical: "RESTful API" },
-  { pattern: /\b(database|db|cơ sở dữ liệu|postgresql|mysql|mongodb|supabase)\b/i, canonical: "Database" },
-  { pattern: /\b(react\s*native|flutter|swift|kotlin|ios|android|di động|mobile)\b/i, canonical: "Mobile (iOS/Android)" },
-  { pattern: /\b(react|component|zustand|redux|context\s*api|state|trạng thái)\b/i, canonical: "Component / State" },
-  { pattern: /\b(web|frontend|backend|giao diện|trao diện|màn hình|field)\b/i, canonical: "Web UI & Data Flow" },
-  { pattern: /\b(test|unit\s*test|kiểm thử|framework|docker|redis|jwt)\b/i, canonical: "Framework & Testing" },
+  {
+    pattern:
+      /\b(database|db|cơ sở dữ liệu|postgresql|mysql|mongodb|supabase)\b/i,
+    canonical: "Database",
+  },
+  {
+    pattern:
+      /\b(react\s*native|flutter|swift|kotlin|ios|android|di động|mobile)\b/i,
+    canonical: "Mobile (iOS/Android)",
+  },
+  {
+    pattern:
+      /\b(react|component|zustand|redux|context\s*api|state|trạng thái)\b/i,
+    canonical: "Component / State",
+  },
+  {
+    pattern: /\b(web|frontend|backend|giao diện|trao diện|màn hình|field)\b/i,
+    canonical: "Web UI & Data Flow",
+  },
+  {
+    pattern: /\b(test|unit\s*test|kiểm thử|framework|docker|redis|jwt)\b/i,
+    canonical: "Framework & Testing",
+  },
 ];
 
-function inferCompetencyFromStage(stage?: string | null, rawCriterion?: string | null): string {
+function inferCompetencyFromStage(
+  stage?: string | null,
+  rawCriterion?: string | null,
+): string {
   const c = (rawCriterion || "").trim().toLowerCase();
   if (c && COMPETENCY_META[c]) return c;
   const s = (stage || "").trim().toLowerCase();
@@ -201,7 +237,8 @@ function checkSignalCoverage(
         signal: signalText,
         status: "matched",
         statusLabel: "Đã thể hiện",
-        matchedDetail: "Ứng viên đã thẳng thắn nhìn nhận khoảng cách kinh nghiệm hiện tại.",
+        matchedDetail:
+          "Ứng viên đã thẳng thắn nhìn nhận khoảng cách kinh nghiệm hiện tại.",
       };
     }
     return {
@@ -215,7 +252,12 @@ function checkSignalCoverage(
   }
 
   // Semantic checks for common interview signal archetypes
-  if (sigLower.includes("không chuyên") || sigLower.includes("điều chỉnh ngôn ngữ") || sigLower.includes("analogies") || sigLower.includes("diagram")) {
+  if (
+    sigLower.includes("không chuyên") ||
+    sigLower.includes("điều chỉnh ngôn ngữ") ||
+    sigLower.includes("analogies") ||
+    sigLower.includes("diagram")
+  ) {
     const hasNonTechExplanation =
       /(khách hàng|đồng nghiệp|không chuyên|dễ hiểu|ví dụ đời thường|hình ảnh|sơ đồ|diagram|minh họa|비유|so sánh)/i.test(
         ansLower,
@@ -225,7 +267,8 @@ function checkSignalCoverage(
         signal: signalText,
         status: "matched",
         statusLabel: "Đã thể hiện",
-        matchedDetail: "Có mô tả cách diễn giải trực quan cho đối tượng không chuyên.",
+        matchedDetail:
+          "Có mô tả cách diễn giải trực quan cho đối tượng không chuyên.",
       };
     }
     return {
@@ -237,19 +280,31 @@ function checkSignalCoverage(
     };
   }
 
-  if (sigLower.includes("thừa nhận khoảng cách") || sigLower.includes("nhận thức")) {
-    if (/(tuy nhiên|tại trường|về web| tìm hiểu|bổ sung|bù đắp)/i.test(ansLower)) {
+  if (
+    sigLower.includes("thừa nhận khoảng cách") ||
+    sigLower.includes("nhận thức")
+  ) {
+    if (
+      /(tuy nhiên|tại trường|về web| tìm hiểu|bổ sung|bù đắp)/i.test(ansLower)
+    ) {
       return {
         signal: signalText,
         status: "matched",
         statusLabel: "Đã thể hiện",
-        matchedDetail: "Thừa nhận nền tảng hiện tại thiên về Web và thể hiện thái độ cầu thị với mảng Mobile.",
+        matchedDetail:
+          "Thừa nhận nền tảng hiện tại thiên về Web và thể hiện thái độ cầu thị với mảng Mobile.",
       };
     }
   }
 
-  if (sigLower.includes("thời gian") || sigLower.includes("3 tháng") || sigLower.includes("lộ trình")) {
-    if (/(\d+\s*(tuần|tháng|ngày)|giai đoạn|tháng đầu|tuần đầu)/i.test(ansLower)) {
+  if (
+    sigLower.includes("thời gian") ||
+    sigLower.includes("3 tháng") ||
+    sigLower.includes("lộ trình")
+  ) {
+    if (
+      /(\d+\s*(tuần|tháng|ngày)|giai đoạn|tháng đầu|tuần đầu)/i.test(ansLower)
+    ) {
       return {
         signal: signalText,
         status: "matched",
@@ -261,13 +316,22 @@ function checkSignalCoverage(
       signal: signalText,
       status: "missing",
       statusLabel: "Chưa nêu rõ",
-      matchedDetail: "Chưa chia mốc thời gian cụ thể (ví dụ lộ trình tuần/tháng trong 3 tháng đầu).",
+      matchedDetail:
+        "Chưa chia mốc thời gian cụ thể (ví dụ lộ trình tuần/tháng trong 3 tháng đầu).",
     };
   }
 
-  if (sigLower.includes("kế hoạch học tập") || sigLower.includes("tài nguyên")) {
-    if (/(tìm hiểu|bổ sung|học|đọc|test|tài liệu|khóa học|dự án)/i.test(ansLower)) {
-      const hasSpecificTool = /(react native|flutter|swift|kotlin|documentation|udemy|coursera)/i.test(ansLower);
+  if (
+    sigLower.includes("kế hoạch học tập") ||
+    sigLower.includes("tài nguyên")
+  ) {
+    if (
+      /(tìm hiểu|bổ sung|học|đọc|test|tài liệu|khóa học|dự án)/i.test(ansLower)
+    ) {
+      const hasSpecificTool =
+        /(react native|flutter|swift|kotlin|documentation|udemy|coursera)/i.test(
+          ansLower,
+        );
       return {
         signal: signalText,
         status: hasSpecificTool ? "matched" : "partial",
@@ -280,8 +344,13 @@ function checkSignalCoverage(
   }
 
   if (sigLower.includes("kết quả") || sigLower.includes("phản hồi")) {
-    if (/(kết quả là|giúp|đạt được|hiển thị|biển thị|cập nhật|thành công|%|\d+)/i.test(ansLower)) {
-      const hasHumanOutcome = /(hiểu rõ|đồng ý|khách hàng|đồng nghiệp|nhanh hơn|%)/i.test(ansLower);
+    if (
+      /(kết quả là|giúp|đạt được|hiển thị|biển thị|cập nhật|thành công|%|\d+)/i.test(
+        ansLower,
+      )
+    ) {
+      const hasHumanOutcome =
+        /(hiểu rõ|đồng ý|khách hàng|đồng nghiệp|nhanh hơn|%)/i.test(ansLower);
       return {
         signal: signalText,
         status: hasHumanOutcome ? "matched" : "partial",
@@ -293,9 +362,20 @@ function checkSignalCoverage(
     }
   }
 
-  if (sigLower.includes("câu chuyện thực tế") || sigLower.includes("ví dụ cụ thể") || sigLower.includes("dự án thực tế")) {
-    if (/(trong dự án|quá trình thực hiện dự án|tại trường|khi làm|em sử dụng|tôi đã)/i.test(ansLower)) {
-      const hasProjectNameOrMetric = /(nextstep|chatify|\d+|api|crud|crod|postgresql|redis|react)/i.test(ansLower);
+  if (
+    sigLower.includes("câu chuyện thực tế") ||
+    sigLower.includes("ví dụ cụ thể") ||
+    sigLower.includes("dự án thực tế")
+  ) {
+    if (
+      /(trong dự án|quá trình thực hiện dự án|tại trường|khi làm|em sử dụng|tôi đã)/i.test(
+        ansLower,
+      )
+    ) {
+      const hasProjectNameOrMetric =
+        /(nextstep|chatify|\d+|api|crud|crod|postgresql|redis|react)/i.test(
+          ansLower,
+        );
       return {
         signal: signalText,
         status: hasProjectNameOrMetric ? "partial" : "partial",
@@ -307,11 +387,29 @@ function checkSignalCoverage(
   }
 
   // Generic token overlap fallback
-  const stopWords = new Set(["ứng", "viên", "của", "các", "trong", "cho", "với", "hoặc", "như", "cách", "một", "được", "nêu", "rõ"]);
-  const sigTokens = normalizeViTokens(signalText).filter((t) => !stopWords.has(t));
+  const stopWords = new Set([
+    "ứng",
+    "viên",
+    "của",
+    "các",
+    "trong",
+    "cho",
+    "với",
+    "hoặc",
+    "như",
+    "cách",
+    "một",
+    "được",
+    "nêu",
+    "rõ",
+  ]);
+  const sigTokens = normalizeViTokens(signalText).filter(
+    (t) => !stopWords.has(t),
+  );
   const ansTokenSet = new Set(normalizeViTokens(answerText));
   const matchedTokens = sigTokens.filter((t) => ansTokenSet.has(t));
-  const ratio = sigTokens.length > 0 ? matchedTokens.length / sigTokens.length : 0;
+  const ratio =
+    sigTokens.length > 0 ? matchedTokens.length / sigTokens.length : 0;
 
   if (ratio >= 0.45) {
     return {
@@ -326,14 +424,16 @@ function checkSignalCoverage(
       signal: signalText,
       status: "partial",
       statusLabel: "Đề cập một phần",
-      matchedDetail: "Có chạm tới chủ đề liên quan nhưng diễn giải còn ngắn gọn, chưa đi sâu vào chi tiết kỹ thuật.",
+      matchedDetail:
+        "Có chạm tới chủ đề liên quan nhưng diễn giải còn ngắn gọn, chưa đi sâu vào chi tiết kỹ thuật.",
     };
   }
   return {
     signal: signalText,
     status: "missing",
     statusLabel: "Chưa nêu rõ",
-    matchedDetail: "Chưa tìm thấy dẫn chứng trực tiếp cho ý kỳ vọng này trong câu trả lời.",
+    matchedDetail:
+      "Chưa tìm thấy dẫn chứng trực tiếp cho ý kỳ vọng này trong câu trả lời.",
   };
 }
 
@@ -406,9 +506,11 @@ export function explainTurnEvaluation(
     isNonAnswer(rawAns);
 
   const stageCode = (input.stage || "technical").trim().toLowerCase();
-  const stageLabel = STAGE_LABELS[stageCode] || input.stage || "Phỏng vấn chuyên môn";
+  const stageLabel =
+    STAGE_LABELS[stageCode] || input.stage || "Phỏng vấn chuyên môn";
   const compKey = inferCompetencyFromStage(input.stage, input.criterion);
-  const compMeta = COMPETENCY_META[compKey] || COMPETENCY_META.technical_knowledge;
+  const compMeta =
+    COMPETENCY_META[compKey] || COMPETENCY_META.technical_knowledge;
   const wordCount = isPlaceholderMissing
     ? 0
     : rawAns.split(/\s+/).filter(Boolean).length;
@@ -603,7 +705,9 @@ export function explainTurnEvaluation(
       }
 
       // Note if ASR phonetic variants appeared (shows debiased Model 2 intelligence!)
-      if (/\b(guest\s*post\s*boot|crod|biển thị|trao diện|dự áo)\b/i.test(rawAns)) {
+      if (
+        /\b(guest\s*post\s*boot|crod|biển thị|trao diện|dự áo)\b/i.test(rawAns)
+      ) {
         positiveEvidences.push({
           kind: "note",
           criterionTag: "Khử thiên vị văn nói ASR (Debiased Scorer)",
@@ -616,9 +720,10 @@ export function explainTurnEvaluation(
     // Limitation checks based on lowest Model 2 criteria & missing depth
     const evScore = Number(calibratedScores.evidence_quality ?? 3.0);
     const reasScore = Number(calibratedScores.reasoning_quality ?? 3.0);
-    const hasMetrics = /\b(\d+\s*(%|ms|giây|phút|ngày|tuần|tháng|người|users|requests|bảng|api))\b/i.test(
-      rawAns,
-    );
+    const hasMetrics =
+      /\b(\d+\s*(%|ms|giây|phút|ngày|tuần|tháng|người|users|requests|bảng|api))\b/i.test(
+        rawAns,
+      );
 
     if (!hasMemoryEvasion && evScore < 3.4) {
       limitationEvidences.push({
@@ -661,7 +766,11 @@ export function explainTurnEvaluation(
         : [];
 
   const signalChecklist: SignalCheckItem[] = rawReqSignals.map((sig) =>
-    checkSignalCoverage(sig, isPlaceholderMissing ? "" : rawAns, hasMemoryEvasion || refused),
+    checkSignalCoverage(
+      sig,
+      isPlaceholderMissing ? "" : rawAns,
+      hasMemoryEvasion || refused,
+    ),
   );
 
   // Add concrete missing-signal limitation if any required signal is missing!
@@ -711,4 +820,3 @@ export function explainTurnEvaluation(
     contributionSummary,
   };
 }
-

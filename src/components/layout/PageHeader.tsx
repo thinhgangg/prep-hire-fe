@@ -19,6 +19,14 @@ export function getVietnameseDateEyebrow(date: Date = new Date()): string {
     .toUpperCase();
 }
 
+export function getVietnameseGreeting(date: Date = new Date()): string {
+  const hour = date.getHours();
+  if (hour >= 5 && hour < 11) return "Chào buổi sáng";
+  if (hour >= 11 && hour < 14) return "Chào buổi trưa";
+  if (hour >= 14 && hour < 18) return "Chào buổi chiều";
+  return "Chào buổi tối";
+}
+
 function NotificationBell() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);

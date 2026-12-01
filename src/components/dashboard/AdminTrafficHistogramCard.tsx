@@ -104,7 +104,7 @@ export function AdminTrafficHistogramCard({
           <h2 className="m-0 text-[16px] font-semibold tracking-tight text-zinc-950">
             {mode === "daily"
               ? "Lưu lượng phỏng vấn theo ngày"
-              : "Phân bố điểm AI (Histogram)"}
+              : "Phân bố điểm AI"}
           </h2>
 
           <div className="inline-flex rounded-full border border-zinc-200 bg-zinc-50 p-0.5">
@@ -287,8 +287,8 @@ export function AdminTrafficHistogramCard({
                   50–79 (Cần xem xét)
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-[3px] bg-emerald-500" />
-                  ≥ 80 (Phù hợp cao)
+                  <span className="h-2.5 w-2.5 rounded-[3px] bg-emerald-500" />≥
+                  80 (Phù hợp cao)
                 </span>
               </div>
             )}
@@ -307,4 +307,3 @@ export function AdminTrafficHistogramCard({
     </Card>
   );
 }
-

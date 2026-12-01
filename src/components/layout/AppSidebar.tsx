@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  Activity,
   BarChart3,
   BriefcaseBusiness,
   CircleHelp,
@@ -7,6 +8,7 @@ import {
   LayoutDashboard,
   LogOut,
   Settings,
+  Shield,
   Users,
   Video,
   X,
@@ -81,6 +83,8 @@ const ADMIN_SECTIONS: MenuSection[] = [
   {
     label: "QUẢN LÝ",
     items: [
+      { id: "accounts", label: "Tài khoản", icon: Shield },
+      { id: "system", label: "Hệ thống", icon: Activity },
       { id: "settings", label: "Cài đặt", icon: Settings },
       { id: "help", label: "Trung tâm hỗ trợ", icon: CircleHelp },
     ],
@@ -107,14 +111,31 @@ export function AppSidebar({
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
-  const sections =
+  const baseSections =
     navSections || (role === "admin" ? ADMIN_SECTIONS : USER_SECTIONS);
+  const sections =
+    role === "admin" && user?.role !== "ADMIN"
+      ? baseSections
+          .map((sec) => ({
+            ...sec,
+            items: sec.items.filter(
+              (item) => item.id !== "accounts" && item.id !== "system",
+            ),
+          }))
+          .filter((sec) => sec.items.length > 0)
+      : baseSections;
 
   const displayName =
-    user?.name || (role === "admin" ? "Quản trị viên" : "Ứng viên");
+    user?.name ||
+    (role === "admin"
+      ? user?.role === "HR"
+        ? "Nhà tuyển dụng"
+        : "Quản trị viên"
+      : "Ứng viên");
+
   const roleSubtitle =
     role === "admin"
-      ? user?.role === "RECRUITER"
+      ? user?.role === "HR"
         ? "Nhà tuyển dụng"
         : "Quản trị viên"
       : "Ứng viên";
@@ -175,7 +196,7 @@ export function AppSidebar({
         </div>
 
         {/* Navigation Menu */}
-        <nav className="flex-1 overflow-y-auto px-[20px] py-2">
+        <nav className="flex-1 overflow-y-auto px-[10px] py-2">
           {sections.map((section, sectionIdx) => (
             <div
               key={section.label}
@@ -223,7 +244,7 @@ export function AppSidebar({
         </nav>
 
         {/* Unified Profile Footer */}
-        <div className="shrink-0 border-t border-zinc-100 px-[20px] py-4">
+        <div className="shrink-0 border-t border-zinc-100 px-[10px] py-4">
           <div className="flex items-center gap-3 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white">
               {initials}

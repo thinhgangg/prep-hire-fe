@@ -25,7 +25,6 @@ type AuthContextValue = {
     email: string,
     password: string,
     name?: string,
-    _ignoredRole?: UserRole,
   ) => Promise<AuthUser>;
   updateProfile: (data: {
     name?: string;

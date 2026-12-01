@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import { Check, KeyRound, X } from "lucide-react";
+import { KeyRound } from "lucide-react";
 import { useAuth } from "@/auth/AuthContext";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { toast } from "@/components/ui/toast";
 
 const NOTIFICATION_ITEMS = [
   {
@@ -51,8 +51,6 @@ export function SettingsFormContent({
   const [currentRole, setCurrentRole] = useState(user?.current_role || "");
   const [location, setLocation] = useState(user?.location || "");
   const [saving, setSaving] = useState(false);
-  const [successMsg, setSuccessMsg] = useState("");
-  const [errorMsg, setErrorMsg] = useState("");
 
   // Password change state
   const [currentPw, setCurrentPw] = useState("");
@@ -95,8 +93,6 @@ export function SettingsFormContent({
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setSuccessMsg("");
-    setErrorMsg("");
     try {
       await updateProfile({
         name: name.trim(),
@@ -105,10 +101,9 @@ export function SettingsFormContent({
         current_role: currentRole.trim(),
         location: location.trim(),
       });
-      setSuccessMsg("Cập nhật hồ sơ thành công.");
-      setTimeout(() => setSuccessMsg(""), 4000);
+      toast.success("Cập nhật hồ sơ thành công.");
     } catch (err: any) {
-      setErrorMsg(err?.message || "Không thể lưu thông tin. Vui lòng thử lại.");
+      toast.error(err?.message || "Không thể lưu thông tin. Vui lòng thử lại.");
     } finally {
       setSaving(false);
     }
@@ -116,14 +111,12 @@ export function SettingsFormContent({
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSuccessMsg("");
-    setErrorMsg("");
     if (newPw.length < 6) {
-      setErrorMsg("Mật khẩu mới phải có ít nhất 6 ký tự.");
+      toast.error("Mật khẩu mới phải có ít nhất 6 ký tự.");
       return;
     }
     if (newPw !== confirmPw) {
-      setErrorMsg("Mật khẩu xác nhận không khớp.");
+      toast.error("Mật khẩu xác nhận không khớp.");
       return;
     }
     setChangingPw(true);
@@ -132,10 +125,9 @@ export function SettingsFormContent({
       setCurrentPw("");
       setNewPw("");
       setConfirmPw("");
-      setSuccessMsg("Đổi mật khẩu thành công.");
-      setTimeout(() => setSuccessMsg(""), 4000);
+      toast.success("Đổi mật khẩu thành công.");
     } catch (err: any) {
-      setErrorMsg(err?.message || "Không thể đổi mật khẩu.");
+      toast.error(err?.message || "Không thể đổi mật khẩu.");
     } finally {
       setChangingPw(false);
     }
@@ -155,9 +147,7 @@ export function SettingsFormContent({
     try {
       localStorage.setItem(prefsStorageKey, JSON.stringify(notifPrefs));
     } catch {}
-    setSuccessMsg("Đã lưu tùy chọn thông báo.");
-    setErrorMsg("");
-    setTimeout(() => setSuccessMsg(""), 3000);
+    toast.success("Đã lưu tùy chọn thông báo.");
   };
 
   return (
@@ -174,11 +164,7 @@ export function SettingsFormContent({
               <button
                 key={t}
                 type="button"
-                onClick={() => {
-                  setTab(t);
-                  setSuccessMsg("");
-                  setErrorMsg("");
-                }}
+                onClick={() => setTab(t)}
                 className={
                   tab === t
                     ? "flex h-10 w-full items-center rounded-lg border-0 bg-zinc-100 px-3 text-left text-sm font-semibold text-zinc-950 cursor-pointer"
@@ -192,25 +178,7 @@ export function SettingsFormContent({
         </Card>
 
         <Card className="rounded-2xl border border-zinc-200 bg-white p-6 lg:col-span-9">
-          <div className="border-b border-zinc-100 pb-4">
-            <h2 className="m-0 text-lg font-semibold text-zinc-950">{tab}</h2>
-            <p className="m-0 mt-1 text-sm text-zinc-500">
-              Cập nhật thông tin và thiết lập {tab.toLowerCase()} của bạn.
-            </p>
-          </div>
-
-          {successMsg && (
-            <Alert variant="success" className="mt-4">
-              <Check className="h-4 w-4" />
-              <AlertDescription>{successMsg}</AlertDescription>
-            </Alert>
-          )}
-          {errorMsg && (
-            <Alert variant="destructive" className="mt-4">
-              <X className="h-4 w-4" />
-              <AlertDescription>{errorMsg}</AlertDescription>
-            </Alert>
-          )}
+          <h2 className="m-0 text-lg font-semibold text-zinc-950">{tab}</h2>
 
           {tab === "Hồ sơ" ? (
             <form onSubmit={handleSaveProfile} className="mt-5 space-y-5">
@@ -262,7 +230,7 @@ export function SettingsFormContent({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="set-role">Vị trí mong muốn</Label>
+                  <Label htmlFor="set-role">Chức danh</Label>
                   <Input
                     id="set-role"
                     value={currentRole}
@@ -275,7 +243,7 @@ export function SettingsFormContent({
                   />
                 </div>
                 <div className="space-y-1.5 sm:col-span-2">
-                  <Label htmlFor="set-location">Khu vực / Địa chỉ</Label>
+                  <Label htmlFor="set-location">Khu vực</Label>
                   <Input
                     id="set-location"
                     value={location}
@@ -332,31 +300,16 @@ export function SettingsFormContent({
             </div>
           ) : (
             <div className="mt-5 space-y-5">
-              <div className="flex items-center justify-between rounded-xl border border-zinc-200 p-4">
-                <div>
-                  <div className="text-sm font-medium text-zinc-900">
-                    Trạng thái xác thực JWT
-                  </div>
-                  <div className="text-xs text-zinc-500">
-                    Đang đăng nhập bằng vai trò{" "}
-                    <b className="text-zinc-800">{roleLabel}</b>
-                  </div>
-                </div>
-                <Badge variant="success" className="rounded-full">
-                  Đang hoạt động
-                </Badge>
-              </div>
-
               <form
                 onSubmit={handleChangePassword}
                 className="space-y-4 rounded-xl border border-zinc-200 p-5"
               >
                 <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950">
                   <KeyRound className="h-4 w-4 text-emerald-600" />
-                  Đổi mật khẩu đăng nhập
+                  Đổi mật khẩu
                 </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5 sm:col-span-2">
+                <div className="grid grid-cols-1 gap-4">
+                  <div className="space-y-1.5">
                     <Label htmlFor="pw-current">Mật khẩu hiện tại</Label>
                     <Input
                       id="pw-current"

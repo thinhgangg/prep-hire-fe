@@ -45,7 +45,9 @@ function ScoreProgressTooltip({ active, payload }: CustomTooltipProps) {
           Phiên {item.orderLabel}
           {item.isLatest ? " · Gần nhất" : ""}
         </span>
-        <span className={`text-[14px] font-bold tabular-nums ${tier.textClass}`}>
+        <span
+          className={`text-[14px] font-bold tabular-nums ${tier.textClass}`}
+        >
           {item.score}/100
         </span>
       </div>
@@ -145,7 +147,7 @@ export function UserScoreProgressCard({
                     strokeDasharray="4 4"
                     strokeWidth={1.5}
                     label={{
-                      value: `TB ${averageScore}`,
+                      value: `Trung bình ${averageScore}`,
                       position: "right",
                       fill: "#18181B",
                       fontSize: 12,
@@ -179,8 +181,8 @@ export function UserScoreProgressCard({
           <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-zinc-100 pt-3.5 text-[12px] font-medium text-zinc-700">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                ≥ 80 (Tốt)
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />≥ 80
+                (Tốt)
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
@@ -217,4 +219,3 @@ export function UserScoreProgressCard({
     </Card>
   );
 }
-

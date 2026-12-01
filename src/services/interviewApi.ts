@@ -55,6 +55,8 @@ export type InterviewReview = {
   shortlisted: boolean;
   decision: "pending" | "shortlisted" | "interview_next" | "hired" | "rejected";
   hr_notes?: string | null;
+  override_score?: number | null;
+  override_reason?: string | null;
   reviewed_by_user_id?: number | null;
   reviewed_by_email?: string | null;
   updated_at?: string | null;
@@ -100,6 +102,8 @@ export type InterviewSession = {
   status: string;
   language: string;
   max_questions: number;
+  interview_time_limit_sec?: number;
+  gaze_tracking_enabled?: boolean;
   current_turn_index?: number;
   current_stage: string;
   current_question: InterviewQuestion | null;
@@ -488,6 +492,8 @@ export async function updateSessionReview(
     shortlisted?: boolean;
     decision?: InterviewReview["decision"];
     hr_notes?: string;
+    override_score?: number | null;
+    override_reason?: string | null;
   },
 ): Promise<InterviewReview> {
   const res = await fetch(
