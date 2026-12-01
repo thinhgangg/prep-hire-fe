@@ -133,14 +133,14 @@ import { getStaffBasePath } from "./auth/types";
 import type { Page } from "./App";
 import {
   createSttJob,
+  getSttAnswer,
   getSttJob,
   checkSttHealth,
   getSttApiBase,
   setCustomSttUrl,
   STT_JOB_STORAGE_KEY,
-  STT_RESULT_STORAGE_KEY,
+  STT_NO_ANSWER_MESSAGE,
   type SttJob,
-  type TranscriptResult,
 } from "./services/sttApi";
 import {
   clientGazeTracker,
@@ -153,7 +153,11 @@ import {
   setLocalSessionVideoPreview,
   uploadSessionEvidenceVideo,
 } from "./services/evidenceApi";
-import { speakQuestion, stopQuestionSpeech } from "./services/ttsApi";
+import {
+  speakQuestion,
+  stopQuestionSpeech,
+  waitForQuestionSpeechSilence,
+} from "./services/ttsApi";
 
 type Props = { go: (page: Page) => void; page?: Page };
 
@@ -1843,6 +1847,7 @@ export function InterviewRoom({ go }: Props) {
   const isMountedRef = useRef(true);
   const isTogglingCamRef = useRef(false);
   const hasFinalizedEvidenceRef = useRef(false);
+  const questionSpeechRequestRef = useRef(0);
 
   // Stop ALL video tracks so hardware webcam LED actually extinguishes & browser marks "Recently used"
   const stopAllVideoTracks = () => {
@@ -1883,14 +1888,11 @@ export function InterviewRoom({ go }: Props) {
         sessionVideoRecorder.abort();
       } catch {}
     }
-    if (recognitionRef.current) {
+    const recorder = recorderRef.current;
+    recorderRef.current = null;
+    if (recorder && recorder.state !== "inactive") {
       try {
-        recognitionRef.current.stop();
-      } catch {}
-    }
-    if (recorderRef.current && recorderRef.current.state !== "inactive") {
-      try {
-        recorderRef.current.stop();
+        recorder.stop();
       } catch {}
     }
     stopAllVideoTracks();
@@ -1905,7 +1907,9 @@ export function InterviewRoom({ go }: Props) {
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    questionSpeechRequestRef.current++;
     stopQuestionSpeech();
+    sessionVideoRecorder.setQuestionSpeechMuted(false);
   };
 
   const finalizeAndUploadSessionVideo = async () => {
@@ -1943,16 +1947,20 @@ export function InterviewRoom({ go }: Props) {
     sessionStorage.getItem("interview_mic_enabled") !== "false";
   const preferredVideoId = sessionStorage.getItem("interview_video_device_id");
   const preferredAudioId = sessionStorage.getItem("interview_audio_device_id");
+  const microphoneEffects = { echoCancellation: true, noiseSuppression: true };
+  const preferredMicrophone: MediaTrackConstraints = {
+    ...microphoneEffects,
+    deviceId: preferredAudioId ? { exact: preferredAudioId } : undefined,
+  };
 
   const [mic, setMic] = useState(initialMicPref);
   const [cam, setCam] = useState(initialCamPref);
   const [recording, setRecording] = useState(false);
+  const [startingRecording, setStartingRecording] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const [secs, setSecs] = useState(0);
 
-  // Live Speech Recognition state (Browser real-time fallback)
-  const [liveSpeechText, setLiveSpeechText] = useState("");
   const [sttProvider, setSttProvider] = useState<string>("Đang kiểm tra...");
   const [showSttQuickEdit, setShowSttQuickEdit] = useState(false);
   const [newColabUrl, setNewColabUrl] = useState(() => getSttApiBase());
@@ -2017,9 +2025,6 @@ export function InterviewRoom({ go }: Props) {
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const recognitionRef = useRef<any>(null);
-  const liveTranscriptRef = useRef<string>("");
 
   // Check STT backend on mount
   useEffect(() => {
@@ -2027,7 +2032,7 @@ export function InterviewRoom({ go }: Props) {
       if (h.ok) {
         setSttProvider(`Colab GPU (${h.device} • ${h.model})`);
       } else {
-        setSttProvider("Web Speech AI (Trình duyệt)");
+        setSttProvider("Dịch vụ nhận dạng giọng nói chưa sẵn sàng");
       }
     });
   }, []);
@@ -2087,27 +2092,46 @@ export function InterviewRoom({ go }: Props) {
     currentPhase,
   ]);
 
-  useEffect(() => {
-    if (!questionText) return;
-    let cancelled = false;
+  const playQuestion = () => {
+    const request = ++questionSpeechRequestRef.current;
+    sessionVideoRecorder.setQuestionSpeechMuted(true);
     setTtsStatus("loading");
-    speakQuestion(questionText, () => {
-      if (!cancelled) setTtsStatus("idle");
-    })
+    const finish = async (status: "idle" | "error") => {
+      await waitForQuestionSpeechSilence();
+      if (questionSpeechRequestRef.current !== request) return;
+      sessionVideoRecorder.setQuestionSpeechMuted(false);
+      setTtsStatus(status);
+    };
+    void speakQuestion(questionText, () => void finish("idle"))
       .then(() => {
-        if (!cancelled) setTtsStatus("playing");
+        if (questionSpeechRequestRef.current === request) setTtsStatus("playing");
       })
-      .catch((error) => {
-        if (error?.name !== "AbortError" && !cancelled) {
+      .catch((error: unknown) => {
+        if (questionSpeechRequestRef.current === request) {
           console.warn("KorvaTTS unavailable:", error);
-          setTtsStatus("error");
+          void finish("error");
         }
       });
+  };
+
+  const stopQuestionPlayback = async () => {
+    const request = ++questionSpeechRequestRef.current;
+    stopQuestionSpeech();
+    setTtsStatus("idle");
+    await waitForQuestionSpeechSilence();
+    if (questionSpeechRequestRef.current === request) {
+      sessionVideoRecorder.setQuestionSpeechMuted(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!questionText) return;
+    playQuestion();
     return () => {
-      cancelled = true;
+      questionSpeechRequestRef.current++;
       stopQuestionSpeech();
     };
-  }, [questionText]);
+  }, [questionText, turnIndex]);
 
   // Initialize camera, microphone, and MediaPipe Gaze Tracker directly in browser
   useEffect(() => {
@@ -2159,11 +2183,8 @@ export function InterviewRoom({ go }: Props) {
           setCam(false);
           setGazeStatus("Camera đã tắt • Tạm dừng theo dõi");
 
-          const audioConstraints = preferredAudioId
-            ? { audio: { deviceId: { exact: preferredAudioId } } }
-            : { audio: true };
           const audioStream =
-            await navigator.mediaDevices.getUserMedia(audioConstraints);
+            await navigator.mediaDevices.getUserMedia({ audio: preferredMicrophone });
 
           if (curReqId !== reqIdRef.current || !isMountedRef.current) {
             audioStream.getTracks().forEach((t) => {
@@ -2194,9 +2215,7 @@ export function InterviewRoom({ go }: Props) {
           video: preferredVideoId
             ? { deviceId: { exact: preferredVideoId } }
             : true,
-          audio: preferredAudioId
-            ? { deviceId: { exact: preferredAudioId } }
-            : true,
+          audio: preferredMicrophone,
         };
         const stream = await navigator.mediaDevices.getUserMedia(constraints);
 
@@ -2255,7 +2274,7 @@ export function InterviewRoom({ go }: Props) {
         );
         try {
           const audioStream = await navigator.mediaDevices.getUserMedia({
-            audio: true,
+            audio: microphoneEffects,
           });
           if (curReqId !== reqIdRef.current || !isMountedRef.current) {
             audioStream.getTracks().forEach((t) => {
@@ -2303,7 +2322,7 @@ export function InterviewRoom({ go }: Props) {
     setError("");
     try {
       const audioStream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
+        audio: microphoneEffects,
       });
       streamRef.current = audioStream;
       sessionVideoRecorder.attachAudioStream(audioStream);
@@ -2414,23 +2433,32 @@ export function InterviewRoom({ go }: Props) {
   const fmt = `${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`;
 
   // Submit Answer to Model 2 (Scorer) & Advance to Next Question (Model 1)
-  const handleAnswerSubmission = async (ansText: string) => {
+  const handleAnswerSubmission = async (answer: string | null) => {
     if (!sessionId) {
       setError("Chưa có mã phiên phỏng vấn để chấm điểm.");
       return;
     }
+    if (answer === null && recording) {
+      const recorder = recorderRef.current;
+      recorderRef.current = null;
+      if (recorder && recorder.state !== "inactive") recorder.stop();
+      setRecording(false);
+    }
     setEvaluating(true);
+    void stopQuestionPlayback();
     setInRoomStatus(
-      "AI đang đánh giá câu trả lời và chuẩn bị câu tiếp theo...",
+      answer === null
+        ? "Đang chuyển sang câu tiếp theo..."
+        : "AI đang đánh giá câu trả lời và chuẩn bị câu tiếp theo...",
     );
     setError("");
     try {
-      const result = await submitInterviewAnswer(sessionId, ansText);
+      const result = await submitInterviewAnswer(sessionId, answer, turnIndex);
 
       // Extract turn scores
       let turnScores: Record<string, number> = {};
-      if (result.turns && result.turns.length > 0) {
-        const lastTurn = result.turns[result.turns.length - 1];
+      const lastTurn = result.turns?.find((turn) => turn.turn_index === turnIndex);
+      if (lastTurn) {
         turnScores =
           lastTurn.answer_evidence?.scores ||
           lastTurn.answer_evidence?.applicable_scores ||
@@ -2443,7 +2471,6 @@ export function InterviewRoom({ go }: Props) {
           "last_turn_question",
           lastTurn.question || (lastTurn as any).question_text || questionText,
         );
-        sessionStorage.setItem("last_turn_answer", ansText);
       }
 
       // Save to turn history for report review
@@ -2454,7 +2481,7 @@ export function InterviewRoom({ go }: Props) {
         stage,
         criterion,
         question: questionText,
-        answer: ansText,
+        answer,
         scores: turnScores,
       });
       sessionStorage.setItem(
@@ -2489,8 +2516,6 @@ export function InterviewRoom({ go }: Props) {
         sessionStorage.setItem("current_question_criterion", nextCrit);
         sessionStorage.setItem("current_question_stage", nextStage);
         setTextAnswer("");
-        setLiveSpeechText("");
-        liveTranscriptRef.current = "";
         setShowTextInput(false);
       }
     } catch (err: any) {
@@ -2504,13 +2529,14 @@ export function InterviewRoom({ go }: Props) {
     }
   };
 
-  // Voice recording handlers - processes STT seamlessly with Colab GPU + Web Speech fallback
   const startRecording = async () => {
+    if (startingRecording || recorderRef.current) return;
+    setStartingRecording(true);
     try {
       setError("");
-      chunksRef.current = [];
-      setLiveSpeechText("");
-      liveTranscriptRef.current = "";
+      sessionStorage.removeItem(STT_JOB_STORAGE_KEY);
+      await stopQuestionPlayback();
+      if (!isMountedRef.current) return;
 
       // 1. Get live audio tracks from existing stream, or request new audio stream
       let audioStream: MediaStream | null = null;
@@ -2525,9 +2551,14 @@ export function InterviewRoom({ go }: Props) {
         audioStream = new MediaStream(liveAudioTracks);
       } else {
         const newAudioStream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
+          audio: preferredMicrophone,
         });
+        if (!isMountedRef.current) {
+          newAudioStream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         audioStream = newAudioStream;
+        sessionVideoRecorder.attachAudioStream(newAudioStream);
         setMic(true);
         if (streamRef.current) {
           newAudioStream
@@ -2568,116 +2599,57 @@ export function InterviewRoom({ go }: Props) {
         mimeType ? { mimeType } : undefined,
       );
       recorderRef.current = recorder;
+      const chunks: Blob[] = [];
 
       recorder.ondataavailable = (event) => {
         if (event.data && event.data.size > 0) {
-          chunksRef.current.push(event.data);
+          chunks.push(event.data);
         }
       };
 
-      // 3. Start Browser Web Speech Recognition concurrently for real-time live captions & offline fallback
-      const SpeechRecognition =
-        typeof window !== "undefined"
-          ? (window as any).SpeechRecognition ||
-            (window as any).webkitSpeechRecognition
-          : null;
-      if (SpeechRecognition) {
-        try {
-          const rec = new SpeechRecognition();
-          rec.lang = "vi-VN";
-          rec.continuous = true;
-          rec.interimResults = true;
-          rec.onresult = (e: any) => {
-            let combined = "";
-            for (let i = 0; i < e.results.length; i++) {
-              combined += e.results[i][0].transcript + " ";
-            }
-            combined = combined.trim();
-            if (combined) {
-              liveTranscriptRef.current = combined;
-              setLiveSpeechText(combined);
-            }
-          };
-          rec.onerror = (e: any) =>
-            console.warn("SpeechRecognition warning:", e);
-          rec.start();
-          recognitionRef.current = rec;
-        } catch (e) {
-          console.warn("SpeechRecognition startup:", e);
-        }
-      }
-
       recorder.onstop = async () => {
-        // Stop browser speech recognition
-        if (recognitionRef.current) {
-          try {
-            recognitionRef.current.stop();
-          } catch {}
-        }
-
+        if (recorderRef.current !== recorder) return;
         setUploading(true);
         setEvaluating(true);
         setInRoomStatus("Đang xử lý câu trả lời...");
         try {
-          const blob = new Blob(chunksRef.current, {
+          const blob = new Blob(chunks, {
             type: recorder.mimeType || "audio/webm",
           });
-          let recognizedText = "";
-
-          // First try: Colab GPU / backend STT
-          try {
-            if (blob.size >= 100) {
-              const job = await createSttJob(
-                blob,
-                `Câu hỏi: ${questionText}. Giai đoạn: ${stage}`,
-                sessionId,
-                `turn-${turnIndex}`,
-              );
-              let attempts = 0;
-              while (attempts < 40) {
-                attempts++;
-                await new Promise((r) => setTimeout(r, 700));
-                const sttStatus = await getSttJob(job.id);
-                if (sttStatus.status === "completed" && sttStatus.result) {
-                  recognizedText =
-                    sttStatus.result.corrected_transcript ||
-                    sttStatus.result.raw_transcript ||
-                    "";
-                  sessionStorage.setItem(STT_JOB_STORAGE_KEY, job.id);
-                  sessionStorage.setItem(
-                    STT_RESULT_STORAGE_KEY,
-                    JSON.stringify(sttStatus.result),
-                  );
-                  break;
-                }
-                if (sttStatus.status === "failed") {
-                  throw new Error(sttStatus.error || "Whisper thất bại");
-                }
-              }
+          if (blob.size < 100) {
+            setError(STT_NO_ANSWER_MESSAGE);
+            return;
+          }
+          let completedJob: SttJob | null = null;
+          const job = await createSttJob(blob, sessionId, `turn-${turnIndex}`);
+          if (recorderRef.current !== recorder) return;
+          sessionStorage.setItem(STT_JOB_STORAGE_KEY, job.id);
+          for (let attempts = 0; attempts < 40; attempts++) {
+            await new Promise((r) => setTimeout(r, 700));
+            if (recorderRef.current !== recorder) return;
+            const sttStatus = await getSttJob(job.id);
+            if (sttStatus.status === "completed") {
+              completedJob = sttStatus;
+              break;
             }
-          } catch (sttErr) {
-            console.warn(
-              "Remote STT worker failed, falling back to Web Speech transcript:",
-              sttErr,
-            );
+            if (sttStatus.status === "failed") {
+              throw new Error("Không thể nhận dạng bản ghi. Bạn có thể thử lại hoặc gõ văn bản.");
+            }
           }
 
-          // Fallback: If Colab STT didn't return text, use Web Speech API live transcript
-          if (!recognizedText.trim() && liveTranscriptRef.current.trim()) {
-            recognizedText = liveTranscriptRef.current.trim();
+          if (recorderRef.current !== recorder) return;
+          if (!completedJob) {
+            throw new Error("Nhận dạng giọng nói mất quá nhiều thời gian. Bạn có thể thử lại hoặc gõ văn bản.");
           }
-
-          if (recognizedText && recognizedText.trim().length > 3) {
-            setInRoomStatus(
-              "AI đang đánh giá câu trả lời và chuẩn bị câu tiếp theo...",
-            );
-            await handleAnswerSubmission(recognizedText);
-          } else {
-            throw new Error(
-              'Chưa nhận diện được giọng nói rõ ràng. Bạn có thể nhấn "Bắt đầu trả lời" để nói lại hoặc gõ văn bản.',
-            );
+          const recognizedText = getSttAnswer(completedJob.result);
+          if (!recognizedText) {
+            setError(STT_NO_ANSWER_MESSAGE);
+            return;
           }
+          sessionStorage.removeItem(STT_JOB_STORAGE_KEY);
+          await handleAnswerSubmission(recognizedText);
         } catch (reason: any) {
+          if (recorderRef.current !== recorder) return;
           console.error("Recording/STT error:", reason);
           setError(
             reason instanceof Error
@@ -2685,9 +2657,13 @@ export function InterviewRoom({ go }: Props) {
               : "Lỗi xử lý âm thanh. Bạn có thể thử lại hoặc gõ văn bản.",
           );
         } finally {
-          setUploading(false);
-          setEvaluating(false);
-          setInRoomStatus("");
+          if (recorderRef.current === recorder) {
+            sessionStorage.removeItem(STT_JOB_STORAGE_KEY);
+            recorderRef.current = null;
+            setUploading(false);
+            setEvaluating(false);
+            setInRoomStatus("");
+          }
         }
       };
 
@@ -2698,12 +2674,15 @@ export function InterviewRoom({ go }: Props) {
       }
       setRecording(true);
     } catch (reason: any) {
+      recorderRef.current = null;
       console.error("startRecording error:", reason);
       setError(
         reason instanceof Error
           ? reason.message
           : "Không thể kích hoạt ghi âm. Hãy kiểm tra microphone.",
       );
+    } finally {
+      setStartingRecording(false);
     }
   };
 
@@ -2715,11 +2694,7 @@ export function InterviewRoom({ go }: Props) {
       } catch {}
       recorder.stop();
       setRecording(false);
-    }
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {}
+      setUploading(true);
     }
   };
 
@@ -2821,15 +2796,12 @@ export function InterviewRoom({ go }: Props) {
             <button
               type="button"
               className={`room-listen-btn ${ttsStatus === "playing" ? "is-playing" : ""}`}
+              disabled={startingRecording || recording || uploading || evaluating}
               onClick={() => {
-                if (ttsStatus === "playing") {
-                  stopQuestionSpeech();
-                  setTtsStatus("idle");
+                if (ttsStatus === "playing" || ttsStatus === "loading") {
+                  void stopQuestionPlayback();
                 } else {
-                  setTtsStatus("loading");
-                  speakQuestion(questionText, () => setTtsStatus("idle"))
-                    .then(() => setTtsStatus("playing"))
-                    .catch(() => setTtsStatus("error"));
+                  playQuestion();
                 }
               }}
             >
@@ -2908,18 +2880,6 @@ export function InterviewRoom({ go }: Props) {
             )
           )}
 
-          {/* Live Caption overlay inside video bottom-center while speaking */}
-          {recording && !showTextInput && (
-            <div className="room-live-caption" role="status" aria-live="polite">
-              {liveSpeechText ? (
-                <p>{liveSpeechText}</p>
-              ) : (
-                <p className="is-placeholder">
-                  Đang lắng nghe… Hãy trả lời tự nhiên vào micro.
-                </p>
-              )}
-            </div>
-          )}
         </section>
 
         {/* Reserved feedback slot under video: status, errors, and focus warnings */}
@@ -3020,10 +2980,8 @@ export function InterviewRoom({ go }: Props) {
           <button
             type="button"
             className="room-dock-ghost"
-            disabled={uploading || evaluating || recording}
-            onClick={() =>
-              handleAnswerSubmission("Tôi xin phép bỏ qua câu hỏi này.")
-            }
+            disabled={startingRecording || uploading || evaluating}
+            onClick={() => handleAnswerSubmission(null)}
           >
             <SkipForward size={15} />
             <span>Bỏ qua câu này</span>
@@ -3057,7 +3015,7 @@ export function InterviewRoom({ go }: Props) {
             <button
               type="button"
               className="room-dock-primary"
-              disabled={uploading || evaluating}
+              disabled={startingRecording || uploading || evaluating}
               onClick={() => {
                 if (showTextInput) setShowTextInput(false);
                 startRecording();
@@ -3065,7 +3023,11 @@ export function InterviewRoom({ go }: Props) {
             >
               <Mic size={16} />
               <span>
-                {uploading || evaluating ? "Đang xử lý…" : "Bắt đầu trả lời"}
+                {startingRecording
+                  ? "Đang chuẩn bị micro…"
+                  : uploading || evaluating
+                    ? "Đang xử lý…"
+                    : "Bắt đầu trả lời"}
               </span>
             </button>
           ) : (
@@ -3082,7 +3044,7 @@ export function InterviewRoom({ go }: Props) {
           <button
             type="button"
             className={`room-dock-toggle ${showTextInput ? "is-active" : ""}`}
-            disabled={recording || uploading || evaluating}
+            disabled={startingRecording || recording || uploading || evaluating}
             onClick={() => setShowTextInput((prev) => !prev)}
             title="Trả lời bằng văn bản"
           >
@@ -3095,7 +3057,7 @@ export function InterviewRoom({ go }: Props) {
           <button
             type="button"
             className="room-dock-end"
-            disabled={uploading || evaluating}
+            disabled={startingRecording || uploading || evaluating}
             onClick={handleEndInterview}
           >
             <X size={15} />
@@ -3136,23 +3098,31 @@ export function ProcessingPage({ go }: Props) {
         const next = await getSttJob(jobId);
         if (cancelled) return;
         setJob(next);
-        if (next.status === "completed" && next.result) {
-          sessionStorage.setItem(
-            STT_RESULT_STORAGE_KEY,
-            JSON.stringify(next.result),
-          );
-          const current = loadInterviewSession();
-          if (current) {
-            setAdvancing(true);
-            const updated = await submitInterviewAnswer(
-              current.session_id,
-              next.result.corrected_transcript,
-            );
-            if (cancelled) return;
-            saveInterviewSession(updated);
-            setNextSession(updated);
-            setAdvancing(false);
+        if (next.status === "completed") {
+          const answer = getSttAnswer(next.result);
+          if (!answer) {
+            setError(STT_NO_ANSWER_MESSAGE);
+            return;
           }
+          const current = loadInterviewSession();
+          if (
+            !current?.current_question ||
+            next.interview_id !== current.session_id ||
+            next.question_id !== `turn-${current.current_question.turn_index}`
+          ) {
+            throw new Error("Bản ghi âm không thuộc câu hỏi hiện tại.");
+          }
+          sessionStorage.removeItem(STT_JOB_STORAGE_KEY);
+          setAdvancing(true);
+          const updated = await submitInterviewAnswer(
+            current.session_id,
+            answer,
+            current.current_question.turn_index,
+          );
+          if (cancelled) return;
+          saveInterviewSession(updated);
+          setNextSession(updated);
+          setAdvancing(false);
           return;
         }
         if (next.status === "failed") {

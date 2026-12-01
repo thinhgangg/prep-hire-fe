@@ -1,4 +1,5 @@
 import { getAuthHeaders, notifyUnauthorized } from "./authStorage";
+import { isAsrHallucination } from "../utils/aiEvaluation";
 
 export function getSttApiBase(): string {
   const custom =
@@ -65,6 +66,8 @@ export type TranscriptResult = {
   segments: { start: number; end: number; text: string }[];
   edits: TranscriptEdit[];
   needs_review: boolean;
+  no_speech?: boolean;
+  hallucination_filtered?: boolean;
   language: string;
   language_probability?: number | null;
   latency_ms: number;
@@ -72,6 +75,44 @@ export type TranscriptResult = {
   correction_ms?: number;
   model: string;
 };
+
+export const STT_NO_ANSWER_MESSAGE =
+  'Chưa nhận diện được giọng nói rõ ràng. Bạn có thể nhấn "Bắt đầu trả lời" để nói lại hoặc gõ văn bản.';
+
+function usableVoiceTranscript(text?: string): string {
+  const transcript = text?.trim() || "";
+  return /[\p{L}\p{N}]/u.test(transcript) && !isAsrHallucination(transcript)
+    ? transcript
+    : "";
+}
+
+export function getSttAnswer(result: TranscriptResult | null): string {
+  if (!result || result.no_speech || result.hallucination_filtered) return "";
+  const raw = usableVoiceTranscript(result.raw_transcript);
+  if (!raw) return "";
+  const corrected = usableVoiceTranscript(result.corrected_transcript);
+  if (!corrected || !result.edits?.length) return raw;
+
+  // The verified edit offsets describe Unicode code points in the original transcript.
+  const original = Array.from(result.raw_transcript);
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const edit of result.edits) {
+    const { start, end, before, after, method } = edit;
+    if (
+      method !== "exact_verified_alias" ||
+      !Number.isInteger(start) || !Number.isInteger(end) ||
+      start < cursor || end <= start || end > original.length ||
+      original.slice(start, end).join("") !== before
+    ) {
+      return raw;
+    }
+    parts.push(original.slice(cursor, start).join(""), after);
+    cursor = end;
+  }
+  parts.push(original.slice(cursor).join(""));
+  return parts.join("").trim() === corrected ? corrected : raw;
+}
 
 export type SttJob = {
   id: string;
@@ -99,7 +140,6 @@ async function parseResponse<T>(response: Response): Promise<T> {
 
 export async function createSttJob(
   audio: Blob,
-  context: string,
   interviewId = "session",
   questionId = "question-04",
 ): Promise<SttJob> {
@@ -113,7 +153,6 @@ export async function createSttJob(
   form.append("audio", audio, `answer.${extension}`);
   form.append("interview_id", interviewId);
   form.append("question_id", questionId);
-  form.append("context", context);
   const response = await fetch(`${base}/api/v1/stt/jobs`, {
     method: "POST",
     headers: getAuthHeaders({ "ngrok-skip-browser-warning": "true" }),
@@ -131,4 +170,3 @@ export async function getSttJob(jobId: string): Promise<SttJob> {
 }
 
 export const STT_JOB_STORAGE_KEY = "prephire-stt-job-id";
-export const STT_RESULT_STORAGE_KEY = "prephire-stt-result";
