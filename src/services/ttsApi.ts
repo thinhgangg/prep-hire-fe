@@ -9,18 +9,29 @@ const TTS_API_BASE = (
 let activeAudio: HTMLAudioElement | null = null;
 let activeUrl: string | null = null;
 let activeController: AbortController | null = null;
+let quietAfter = 0;
+const SPEAKER_DRAIN_MS = 300;
 
 export function stopQuestionSpeech() {
   activeController?.abort();
   activeController = null;
   if (activeAudio) {
+    activeAudio.muted = true;
     activeAudio.pause();
     activeAudio.src = "";
     activeAudio = null;
+    quietAfter = performance.now() + SPEAKER_DRAIN_MS;
   }
   if (activeUrl) {
     URL.revokeObjectURL(activeUrl);
     activeUrl = null;
+  }
+}
+
+export async function waitForQuestionSpeechSilence(): Promise<void> {
+  const remaining = Math.ceil(quietAfter - performance.now());
+  if (remaining > 0) {
+    await new Promise<void>((resolve) => setTimeout(resolve, remaining));
   }
 }
 
@@ -55,22 +66,19 @@ export async function speakQuestion(
   const blob = await response.blob();
   if (controller.signal.aborted) return;
   activeUrl = URL.createObjectURL(blob);
-  activeAudio = new Audio(activeUrl);
-  activeAudio.addEventListener(
-    "ended",
-    () => {
-      stopQuestionSpeech();
-      onEnded?.();
-    },
-    { once: true },
-  );
-  activeAudio.addEventListener(
-    "error",
-    () => {
-      stopQuestionSpeech();
-      onEnded?.();
-    },
-    { once: true },
-  );
-  await activeAudio.play();
+  const audio = new Audio(activeUrl);
+  activeAudio = audio;
+  const finish = () => {
+    if (activeAudio !== audio) return;
+    stopQuestionSpeech();
+    onEnded?.();
+  };
+  audio.addEventListener("ended", finish, { once: true });
+  audio.addEventListener("error", finish, { once: true });
+  try {
+    await audio.play();
+  } catch (error) {
+    if (activeAudio === audio) stopQuestionSpeech();
+    throw error;
+  }
 }

@@ -895,7 +895,6 @@ export function CandidateCreateInterview() {
     sessionStorage.removeItem("current_turn_index");
     sessionStorage.removeItem("last_turn_scores");
     sessionStorage.removeItem("last_turn_question");
-    sessionStorage.removeItem("last_turn_answer");
     sessionStorage.removeItem("interview_completed");
 
     try {

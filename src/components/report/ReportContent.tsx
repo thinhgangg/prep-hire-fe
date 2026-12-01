@@ -49,8 +49,7 @@ import {
   type InterviewReview,
   type InterviewSession,
 } from "@/services/interviewApi";
-import type { TranscriptResult } from "@/services/sttApi";
-import { computeAiEvaluation } from "@/utils/aiEvaluation";
+import { computeAiEvaluation, isAsrHallucination } from "@/utils/aiEvaluation";
 import { explainTurnEvaluation } from "@/utils/turnEvidenceExplainer";
 import { VideoReport } from "./VideoReport";
 
@@ -655,11 +654,12 @@ function Overview({
   );
 }
 
+const LEGACY_ANSWER_PLACEHOLDER =
+  /^(Tôi xin phép bỏ qua câu hỏi này\.|Tôi chưa có câu trả lời cụ thể cho câu hỏi này\.)$/i;
+
 function QuestionReview({
-  transcript,
   session: propSession,
 }: {
-  transcript?: TranscriptResult | null;
   session?: InterviewSession | null;
 }) {
   const [activeTurn, setActiveTurn] = useState(0);
@@ -701,21 +701,14 @@ function QuestionReview({
 
     const criterion = fromHistory?.criterion || fromSession?.criterion || null;
 
-    let answer =
-      fromHistory?.answer ||
-      fromSession?.answer ||
-      (fromSession as any)?.answer_text ||
-      null;
-    if (!answer && idx === 0 && transcript?.corrected_transcript) {
-      answer = transcript.corrected_transcript;
-    }
-    if (
-      !answer &&
-      sessionStorage.getItem("last_turn_answer") &&
-      idx === maxTurns - 1
-    ) {
-      answer = sessionStorage.getItem("last_turn_answer");
-    }
+    const recordedAnswer = fromSession
+      ? fromSession.answer || (fromSession as any).answer_text || null
+      : fromHistory?.answer || null;
+    const answer =
+      isAsrHallucination(recordedAnswer) ||
+      LEGACY_ANSWER_PLACEHOLDER.test(recordedAnswer?.trim() || "")
+        ? null
+        : recordedAnswer;
 
     const evidenceObj =
       fromSession?.answer_evidence ||
@@ -772,7 +765,7 @@ function QuestionReview({
       stage,
       criterion,
       question,
-      answer: answer || "(Ứng viên chưa hoàn thành câu trả lời này)",
+      answer,
       detail,
     };
   });
@@ -908,19 +901,21 @@ function QuestionReview({
         </div>
 
         {/* Candidate Answer */}
-        <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4">
-          <div className="mb-1.5 flex items-center justify-between text-xs text-zinc-500">
-            <span className="font-semibold uppercase tracking-wide">
-              Câu trả lời của ứng viên
-            </span>
-            {d.wordCount > 0 && (
-              <span className="tabular-nums">{d.wordCount} từ</span>
-            )}
+        {current.answer && (
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4">
+            <div className="mb-1.5 flex items-center justify-between text-xs text-zinc-500">
+              <span className="font-semibold uppercase tracking-wide">
+                Câu trả lời của ứng viên
+              </span>
+              {d.wordCount > 0 && (
+                <span className="tabular-nums">{d.wordCount} từ</span>
+              )}
+            </div>
+            <p className="m-0 text-sm leading-relaxed text-zinc-800">
+              {current.answer}
+            </p>
           </div>
-          <p className="m-0 text-sm leading-relaxed text-zinc-800">
-            {current.answer}
-          </p>
-        </div>
+        )}
 
         {/* AI Summary */}
         <div className="rounded-xl border border-zinc-200 bg-white p-4">

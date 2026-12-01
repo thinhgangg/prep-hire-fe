@@ -409,16 +409,15 @@ export async function analyzeCv(
 
 export async function submitInterviewAnswer(
   sessionId: string,
-  answer: string,
+  answer: string | null,
+  turnIndex: number,
 ): Promise<InterviewSession> {
   const response = await fetch(
     `${AI_API_BASE}/api/v1/interview/sessions/${sessionId}/answers`,
     {
       method: "POST",
       headers: getAuthHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({
-        answer: answer || "Tôi chưa có câu trả lời cụ thể cho câu hỏi này.",
-      }),
+      body: JSON.stringify({ answer, turn_index: turnIndex }),
     },
   );
   const session = await parseResponse<InterviewSession>(response);

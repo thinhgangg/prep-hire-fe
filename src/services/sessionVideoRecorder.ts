@@ -64,7 +64,8 @@ export class SessionVideoRecorder {
   private cameraDisabled = false;
 
   private audioCtx: AudioContext | null = null;
-  private audioDest: MediaStreamAudioDestinationNode | null = null;
+  private microphoneGain: GainNode | null = null;
+  private questionSpeechMuted = false;
   private audioSource: MediaStreamAudioSourceNode | null = null;
   private combinedStream: MediaStream | null = null;
 
@@ -125,7 +126,9 @@ export class SessionVideoRecorder {
           const audioCtx = new AudioCtxCtor();
           const dest = audioCtx.createMediaStreamDestination();
           this.audioCtx = audioCtx;
-          this.audioDest = dest;
+          this.microphoneGain = audioCtx.createGain();
+          this.microphoneGain.gain.value = this.questionSpeechMuted ? 0 : 1;
+          this.microphoneGain.connect(dest);
           if (mediaStream) {
             this.attachAudioStream(mediaStream);
           }
@@ -172,7 +175,7 @@ export class SessionVideoRecorder {
   }
 
   public attachAudioStream(stream: MediaStream | null): void {
-    if (!this.audioCtx || !this.audioDest || !stream) return;
+    if (!this.audioCtx || !this.microphoneGain || !stream) return;
     const liveAudioTracks = stream
       .getAudioTracks()
       .filter((t) => t.readyState === "live");
@@ -188,11 +191,16 @@ export class SessionVideoRecorder {
       }
       const audioOnly = new MediaStream([liveAudioTracks[0]]);
       const source = this.audioCtx.createMediaStreamSource(audioOnly);
-      source.connect(this.audioDest);
+      source.connect(this.microphoneGain);
       this.audioSource = source;
     } catch (err) {
       console.warn("attachAudioStream warning:", err);
     }
+  }
+
+  public setQuestionSpeechMuted(muted: boolean): void {
+    this.questionSpeechMuted = muted;
+    if (this.microphoneGain) this.microphoneGain.gain.value = muted ? 0 : 1;
   }
 
   private renderFrame(): void {
@@ -347,7 +355,7 @@ export class SessionVideoRecorder {
       } catch {}
       this.audioCtx = null;
     }
-    this.audioDest = null;
+    this.microphoneGain = null;
     this.recorder = null;
     this.canvas = null;
     this.ctx = null;
