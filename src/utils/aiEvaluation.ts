@@ -34,8 +34,122 @@ const REFUSAL_KEYWORDS = [
   "don't know",
 ];
 
+const ASR_HALLUCINATION_PATTERNS: RegExp[] = [
+  /(?:hãy|hay)\s*(?:subscribe|subcribe|đăng\s*k[ýí]\s*kênh)/i,
+  /\b(?:subscribe|subcribe)\b.*\b(?:kênh|channel|video)\b/i,
+  /la\s*la\s*school/i,
+  /ghiền\s*mì\s*gõ/i,
+  /để\s*không\s*bỏ\s*lỡ\s*những\s*video\s*(?:hấp\s*dẫn|mới\s*nhất|tiếp\s*theo)/i,
+  /cảm\s*ơn\s*(?:các\s*bạn|quý\s*vị)\s*đã\s*(?:theo\s*dõi|xem\s*video|lắng\s*nghe).*(?:hẹn\s*gặp\s*lại|đăng\s*ký|subscribe)/i,
+  /(?:hãy\s*)?(?:like|share|nhấn\s*chuông|bấm\s*chuông)\s*(?:và\s*)?(?:đăng\s*k[ýí]|subscribe)/i,
+  /\b(?:thanks?\s+for\s+watching|please\s+subscribe|subtitles?\s+by|amara\.org)\b/i,
+];
+
+const TECH_ENGLISH_TOKENS = new Set([
+  "api", "rest", "restful", "crud", "crod", "http", "get", "post", "put", "delete",
+  "database", "db", "sql", "postgresql", "mysql", "mongodb", "redis", "supabase",
+  "react", "frontend", "backend", "fullstack", "javascript", "typescript", "python",
+  "java", "node", "nodejs", "fastapi", "django", "flask", "docker", "kubernetes",
+  "git", "github", "cloud", "aws", "microservice", "microservices",
+  "cache", "caching", "index", "btree", "sharding", "replication", "queue", "kafka",
+  "ml", "nlp", "llm", "model", "train", "training", "dataset", "data", "feature",
+  "vector", "embedding", "rag", "whisper", "ocr", "cv", "jd", "state", "redux",
+  "zustand", "hook", "component", "props", "query", "auth", "jwt", "oauth",
+  "token", "security", "bug", "debug", "test", "testing", "unit", "integration",
+  "latency", "performance", "optimize", "algorithm", "complexity", "website",
+  "app", "mobile", "server", "client", "code", "framework", "library", "pipeline",
+  "ai", "prompt", "json", "schema", "endpoint", "proxy", "async",
+]);
+
+const TECH_VI_PHRASES = [
+  "du an", "he thong", "mo hinh", "du lieu", "thuat toan", "khach hang",
+  "dong nghiep", "nguoi dung", "giao dien", "trao dien", "xu ly", "phan tich",
+  "thiet ke", "trien khai", "toi uu", "hieu nang", "kiem thu", "kinh nghiem",
+  "vi du", "ket qua", "giai phap", "quy trinh", "tinh nang", "chuc nang",
+  "truy van", "kien truc", "bao mat", "xac thuc", "phan quyen", "dong bo",
+  "bat dong bo", "truyen dat", "giai thich", "khai niem", "nguyen ly",
+  "phuong phap", "van de", "vai tro", "cong ty", "ung dung", "phan mem",
+  "co so du lieu", "tri tue nhan tao", "hoc may", "mang no ron", "lap trinh",
+  "cau truc du lieu", "giao tiep", "khong chuyen",
+];
+
+const RELEVANCE_STOPWORDS = new Set([
+  "va", "la", "cua", "cho", "voi", "trong", "khi", "ma", "nhu", "the", "nao",
+  "hay", "ve", "mot", "nhung", "cac", "nay", "do", "de", "duoc", "bi", "se",
+  "da", "dang", "toi", "em", "minh", "ban", "anh", "chi", "ho", "no", "ta",
+  "khong", "co", "rat", "nhieu", "it", "hon", "nhat", "neu", "thi", "vi", "boi",
+  "nen", "cam", "on", "xin", "chao", "a", "an", "is", "are", "was", "were",
+  "be", "to", "of", "and", "or", "in", "on", "for", "with", "that", "this",
+  "it", "as", "by", "from", "at", "can", "could", "would", "you", "your",
+  "we", "our", "they", "how", "what", "why", "when", "where",
+  "bo", "lo", "hap", "dan", "kenh", "video", "tai", "tu", "su", "dung",
+]);
+
+function stripViAccents(text: string): string {
+  return text
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function tokenizeRelevance(text: string): string[] {
+  const ascii = stripViAccents((text || "").toLowerCase());
+  const raw = ascii.match(/[a-z0-9]+/g) || [];
+  return raw.filter((t) => t.length >= 2 && !RELEVANCE_STOPWORDS.has(t));
+}
+
+export function isAsrHallucination(text: string | null | undefined): boolean {
+  if (!text) return false;
+  const cleaned = text.trim().toLowerCase();
+  const ascii = stripViAccents(cleaned);
+  return ASR_HALLUCINATION_PATTERNS.some(
+    (pat) => pat.test(cleaned) || pat.test(ascii),
+  );
+}
+
+export function assessAnswerRelevance(
+  question: string,
+  answer: string,
+  expectedSignal?: string | null,
+  requiredSignals?: string[],
+): {
+  isHallucination: boolean;
+  isOffTopic: boolean;
+  overlapCount: number;
+  techHits: number;
+} {
+  if (isAsrHallucination(answer)) {
+    return {
+      isHallucination: true,
+      isOffTopic: true,
+      overlapCount: 0,
+      techHits: 0,
+    };
+  }
+  const ansTokens = tokenizeRelevance(answer);
+  const ansSet = new Set(ansTokens);
+  const refParts = [question || "", expectedSignal || "", ...(requiredSignals || [])];
+  const refSet = new Set(tokenizeRelevance(refParts.join(" ")));
+  let overlapCount = 0;
+  for (const tok of ansSet) {
+    if (refSet.has(tok)) overlapCount++;
+  }
+  const paddedAns = ` ${(stripViAccents(answer.toLowerCase()).match(/[a-z0-9]+/g) || []).join(" ")} `;
+  let techHits = 0;
+  for (const tok of ansSet) {
+    if (TECH_ENGLISH_TOKENS.has(tok)) techHits++;
+  }
+  for (const phrase of TECH_VI_PHRASES) {
+    if (paddedAns.includes(` ${phrase} `)) techHits++;
+  }
+  const isOffTopic = ansSet.size > 0 && techHits === 0 && overlapCount < 2;
+  return { isHallucination: false, isOffTopic, overlapCount, techHits };
+}
+
 export function isNonAnswer(text: string | null | undefined): boolean {
   if (!text) return true;
+  if (isAsrHallucination(text)) return true;
   const cleaned = text.trim().toLowerCase();
   if (cleaned.length === 0) return true;
   if (cleaned.length < 3 || /^[\.\s\?\-,\!_]+$/.test(cleaned)) return true;
@@ -237,6 +351,8 @@ export function computeAiEvaluation(
     criterion: t.criterion,
     question: t.question,
     answer: t.answer || "",
+    expectedSignal: t.expected_signal || null,
+    requiredSignals: t.required_signals || [],
     scores: (t.answer_evidence?.scores ||
       t.answer_evidence?.applicable_scores ||
       {}) as Record<string, number>,
@@ -267,6 +383,15 @@ export function computeAiEvaluation(
   rawTurns.forEach((t, idx) => {
     const ans = (t.answer || "").trim();
     const isRefusal = isNonAnswer(ans);
+    const relevance = ans
+      ? assessAnswerRelevance(
+          t.question || "",
+          ans,
+          t.expectedSignal || t.expected_signal || null,
+          t.requiredSignals || t.required_signals || [],
+        )
+      : { isHallucination: false, isOffTopic: false, overlapCount: 0, techHits: 0 };
+
     if (!ans) {
       unansweredCount++;
       allProcessedTurns.push({
@@ -274,7 +399,7 @@ export function computeAiEvaluation(
         scores: zeroScores,
         isNonAnswer: true,
       });
-    } else if (isRefusal) {
+    } else if (isRefusal || relevance.isHallucination || relevance.isOffTopic) {
       nonAnswerCount++;
       allProcessedTurns.push({
         turnIndex: t.turnIndex ?? idx,

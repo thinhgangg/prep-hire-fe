@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { computeAiEvaluation, isNonAnswer } from "@/utils/aiEvaluation";
+import {
+  assessAnswerRelevance,
+  computeAiEvaluation,
+  isAsrHallucination,
+  isNonAnswer,
+} from "@/utils/aiEvaluation";
 import { explainTurnEvaluation } from "@/utils/turnEvidenceExplainer";
 import type { InterviewSession } from "@/services/interviewApi";
 
@@ -155,6 +160,122 @@ describe("aiEvaluation scoring & dynamic insights", () => {
     expect(turn2Evasive.hasMemoryEvasion).toBe(true);
     expect(turn2Evasive.turnScore100).toBeLessThan(50);
     expect(turn2Evasive.limitationEvidences[0].quote).toContain("không nhớ");
+  });
+
+  it("rejects Whisper ASR hallucination and completely off-topic answers with 0/100 score", () => {
+    const hallucinationText =
+      "Hãy subscribe cho kênh La La School Để không bỏ lỡ những video hấp dẫn";
+    expect(isAsrHallucination(hallucinationText)).toBe(true);
+    expect(isNonAnswer(hallucinationText)).toBe(true);
+
+    const hallucinationReport = explainTurnEvaluation({
+      turnIndex: 1,
+      stage: "introduction",
+      criterion: "communication",
+      question:
+        "Bạn có thể giải thích cho một người không chuyên ngành công nghệ hiểu về khái niệm Machine Learning là gì?",
+      answer: hallucinationText,
+      requiredSignals: [
+        "sử dụng ngôn ngữ đơn giản",
+        "đưa ra ví dụ hoặc ẩn dụ",
+      ],
+      rawScores: {
+        answer_relevance: 3.6,
+        technical_correctness: 3.5,
+        expected_signal_coverage: 3.13,
+        reasoning_quality: 2.74,
+        evidence_quality: 2.6,
+        clarity_conciseness: 4.14,
+        consistency: 3.8,
+      },
+    });
+
+    expect(hallucinationReport.turnScore100).toBe(0);
+    expect(hallucinationReport.verdictTone).toBe("red");
+    expect(hallucinationReport.positiveEvidences).toHaveLength(0);
+    expect(hallucinationReport.verdictSummary).not.toContain(
+      "khái niệm liên quan",
+    );
+
+    const offTopicText = "Hôm nay trời rất mát mẻ tôi thích đi dạo công viên";
+    const rel = assessAnswerRelevance(
+      "Trong dự án NextStep AI, bạn đã sử dụng mô hình ML hoặc NLP nào?",
+      offTopicText,
+      "Mô tả chi tiết mô hình NLP, thư viện và API.",
+      ["Chi tiết về mô hình ML hoặc NLP được sử dụng"],
+    );
+    expect(rel.isOffTopic).toBe(true);
+
+    const offTopicReport = explainTurnEvaluation({
+      turnIndex: 2,
+      stage: "cv_evidence",
+      criterion: "experience_evidence",
+      question:
+        "Trong dự án NextStep AI, bạn đã sử dụng mô hình ML hoặc NLP nào?",
+      answer: offTopicText,
+      requiredSignals: ["Chi tiết về mô hình ML hoặc NLP được sử dụng"],
+      rawScores: {
+        answer_relevance: 3.5,
+        technical_correctness: 3.3,
+        expected_signal_coverage: 3.0,
+        reasoning_quality: 3.0,
+        evidence_quality: 2.9,
+        clarity_conciseness: 3.4,
+        consistency: 3.2,
+      },
+    });
+    expect(offTopicReport.turnScore100).toBe(0);
+    expect(offTopicReport.verdictTone).toBe("red");
+
+    const sessionOffTopic: InterviewSession = {
+      session_id: "s-offtopic",
+      status: "completed",
+      language: "vi",
+      max_questions: 2,
+      current_stage: "completed",
+      current_question: null,
+      turns: [
+        {
+          turn_index: 0,
+          stage: "introduction",
+          question: "Giải thích Machine Learning là gì?",
+          answer: hallucinationText,
+          question_source: "ai",
+          answer_evidence: {
+            scores: {
+              answer_relevance: 3.6,
+              technical_correctness: 3.5,
+              expected_signal_coverage: 3.13,
+              reasoning_quality: 2.74,
+              evidence_quality: 2.6,
+              clarity_conciseness: 4.14,
+              consistency: 3.8,
+            },
+          },
+        },
+        {
+          turn_index: 1,
+          stage: "cv_evidence",
+          question: "Đóng góp của bạn trong dự án NextStep AI?",
+          answer: offTopicText,
+          question_source: "ai",
+          answer_evidence: {
+            scores: {
+              answer_relevance: 3.5,
+              technical_correctness: 3.3,
+              expected_signal_coverage: 3.0,
+              reasoning_quality: 3.0,
+              evidence_quality: 2.9,
+              clarity_conciseness: 3.4,
+              consistency: 3.2,
+            },
+          },
+        },
+      ],
+    };
+    const evalOffTopic = computeAiEvaluation(sessionOffTopic);
+    expect(evalOffTopic.overallScore).toBe(0);
+    expect(evalOffTopic.answeredCount).toBe(0);
   });
 });
 

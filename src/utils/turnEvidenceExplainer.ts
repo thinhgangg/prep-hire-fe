@@ -2,6 +2,8 @@ import {
   EXPORTED_COMPETENCY_SIGNALS,
   EXPORTED_OVERALL_WEIGHTS,
   applySubstantiveEvidenceCalibration,
+  assessAnswerRelevance,
+  isAsrHallucination,
   isNonAnswer,
 } from "./aiEvaluation";
 
@@ -500,8 +502,27 @@ export function explainTurnEvaluation(
   const rawAns = (input.answer || "").trim();
   const isPlaceholderMissing =
     !rawAns || rawAns === "(Ứng viên chưa hoàn thành câu trả lời này)";
+  const isHallucination =
+    !isPlaceholderMissing && isAsrHallucination(rawAns);
+  const relevanceCheck =
+    !isPlaceholderMissing && !isHallucination
+      ? assessAnswerRelevance(
+          input.question,
+          rawAns,
+          input.expectedSignal,
+          input.requiredSignals,
+        )
+      : {
+          isHallucination,
+          isOffTopic: false,
+          overlapCount: 0,
+          techHits: 0,
+        };
+  const isOffTopic = !isPlaceholderMissing && relevanceCheck.isOffTopic;
   const refused =
     isPlaceholderMissing ||
+    isHallucination ||
+    isOffTopic ||
     Boolean(input.isNonAnswerFlag) ||
     isNonAnswer(rawAns);
 
@@ -541,12 +562,66 @@ export function explainTurnEvaluation(
         };
 
   const {
-    scores: calibratedScores,
+    scores: evCalibratedScores,
     hasMemoryEvasion,
     evasionMatches,
   } = refused
     ? { scores: zeroScores, hasMemoryEvasion: false, evasionMatches: [] }
     : applySubstantiveEvidenceCalibration(rawAns, baseScores);
+
+  // Build Signal Checklist early so score calibration reflects missing signals accurately
+  const rawReqSignals =
+    input.requiredSignals && input.requiredSignals.length > 0
+      ? input.requiredSignals
+      : input.expectedSignal
+        ? input.expectedSignal
+            .split(/[,;.]\s+/)
+            .map((s) => s.trim())
+            .filter((s) => s.length >= 10)
+            .slice(0, 3)
+        : [];
+
+  const signalChecklist: SignalCheckItem[] = rawReqSignals.map((sig) =>
+    checkSignalCoverage(
+      sig,
+      isPlaceholderMissing ? "" : rawAns,
+      hasMemoryEvasion || refused,
+    ),
+  );
+
+  const calibratedScores: Record<string, number> = { ...evCalibratedScores };
+  const allSignalsMissing =
+    signalChecklist.length > 0 &&
+    signalChecklist.every((s) => s.status === "missing");
+  if (
+    !refused &&
+    !hasMemoryEvasion &&
+    allSignalsMissing &&
+    relevanceCheck.overlapCount === 0 &&
+    relevanceCheck.techHits <= 1 &&
+    wordCount < 25
+  ) {
+    calibratedScores.answer_relevance = Math.min(
+      Number(calibratedScores.answer_relevance ?? 3.0),
+      2.2,
+    );
+    calibratedScores.expected_signal_coverage = Math.min(
+      Number(calibratedScores.expected_signal_coverage ?? 3.0),
+      2.0,
+    );
+    calibratedScores.technical_correctness = Math.min(
+      Number(calibratedScores.technical_correctness ?? 3.0),
+      2.3,
+    );
+    calibratedScores.evidence_quality = Math.min(
+      Number(calibratedScores.evidence_quality ?? 3.0),
+      2.0,
+    );
+    calibratedScores.reasoning_quality = Math.min(
+      Number(calibratedScores.reasoning_quality ?? 3.0),
+      2.2,
+    );
+  }
 
   const applicableList =
     input.applicableCriteria && input.applicableCriteria.length > 0
@@ -577,7 +652,13 @@ export function explainTurnEvaluation(
 
   let verdictLabel = "Khá · Đạt yêu cầu cơ bản";
   let verdictTone: TurnEvaluationReport["verdictTone"] = "sky";
-  if (refused) {
+  if (isHallucination) {
+    verdictLabel = "Không đạt · Nhiễu thu âm / Phụ đề tự động (ASR)";
+    verdictTone = "red";
+  } else if (isOffTopic) {
+    verdictLabel = "Không đạt · Nội dung lạc đề / Không liên quan";
+    verdictTone = "red";
+  } else if (refused) {
     verdictLabel = "Không đạt · Bỏ qua / Từ chối trả lời";
     verdictTone = "red";
   } else if (turnScore100 >= 80) {
@@ -637,7 +718,23 @@ export function explainTurnEvaluation(
   const positiveEvidences: EvidenceFinding[] = [];
   const limitationEvidences: EvidenceFinding[] = [];
 
-  if (refused) {
+  if (isHallucination) {
+    limitationEvidences.push({
+      kind: "limitation",
+      quote: truncateQuote(rawAns),
+      criterionTag: "Lỗi thu âm / Nhiễu phụ đề ASR · 0/100",
+      explanation:
+        "Văn bản ghi nhận là mẫu nhiễu phụ đề tự động của hệ thống nhận diện giọng nói (Whisper ASR hallucination khi micro im lặng hoặc có tạp âm) và không chứa bất kỳ nội dung chuyên môn nào liên quan đến câu hỏi.",
+    });
+  } else if (isOffTopic) {
+    limitationEvidences.push({
+      kind: "limitation",
+      quote: truncateQuote(rawAns),
+      criterionTag: "Lạc đề hoàn toàn · 0/100",
+      explanation:
+        "Câu trả lời hoàn toàn không liên quan đến nội dung câu hỏi, không chứa thuật ngữ chuyên môn hay bất kỳ tín hiệu kỳ vọng nào trong rubric nên nhận mức điểm sàn.",
+    });
+  } else if (refused) {
     limitationEvidences.push({
       kind: "limitation",
       quote: isPlaceholderMissing ? undefined : truncateQuote(rawAns),
@@ -753,26 +850,6 @@ export function explainTurnEvaluation(
     }
   }
 
-  // Build Signal Checklist from DB `required_signals` or question prompts
-  const rawReqSignals =
-    input.requiredSignals && input.requiredSignals.length > 0
-      ? input.requiredSignals
-      : input.expectedSignal
-        ? input.expectedSignal
-            .split(/[,;.]\s+/)
-            .map((s) => s.trim())
-            .filter((s) => s.length >= 10)
-            .slice(0, 3)
-        : [];
-
-  const signalChecklist: SignalCheckItem[] = rawReqSignals.map((sig) =>
-    checkSignalCoverage(
-      sig,
-      isPlaceholderMissing ? "" : rawAns,
-      hasMemoryEvasion || refused,
-    ),
-  );
-
   // Add concrete missing-signal limitation if any required signal is missing!
   const missingSignals = signalChecklist.filter((s) => s.status === "missing");
   if (!refused && !hasMemoryEvasion && missingSignals.length > 0) {
@@ -787,14 +864,18 @@ export function explainTurnEvaluation(
   const topCrit = [...criteriaBreakdown].sort((a, b) => b.score5 - a.score5)[0];
   const lowCrit = [...criteriaBreakdown].sort((a, b) => a.score5 - b.score5)[0];
 
-  const verdictSummary = refused
-    ? "Câu trả lời bị bỏ trống hoặc từ chối trả lời nên nhận 0/100 điểm và không đóng góp bằng chứng cho nhóm năng lực mục tiêu."
-    : hasMemoryEvasion
-      ? `Câu trả lời chỉ đạt ${turnScore100}/100 (${turnScore5.toFixed(2)}/5,0) do ứng viên thừa nhận không còn nhớ cách triển khai trong dự án (${wordCount} từ), dẫn tới thiếu hụt hoàn toàn bằng chứng kỹ thuật và cơ chế xử lý cụ thể.`
-      : `Câu trả lời đạt ${turnScore100}/100 (${turnScore5.toFixed(2)}/5,0) nhờ điểm mạnh ở tiêu chí "${topCrit?.label}" (${topCrit?.score5.toFixed(2)}/5,0), thể hiện được mạch diễn đạt và khái niệm liên quan; tuy nhiên điểm chưa đạt mức Xuất sắc (≥85) do bị giới hạn bởi "${lowCrit?.label}" (${lowCrit?.score5.toFixed(2)}/5,0) khi còn thiếu ví dụ tình huống chi tiết và các ý kỳ vọng chuyên sâu.`;
+  const verdictSummary = isHallucination
+    ? "Nội dung ghi nhận là chuỗi nhiễu phụ đề tự động (ASR hallucination), hoàn toàn không phải câu trả lời chuyên môn cho câu hỏi nên nhận 0/100 điểm."
+    : isOffTopic
+      ? `Câu trả lời (${wordCount} từ) hoàn toàn lạc đề, không đề cập tới khái niệm hay tín hiệu kỳ vọng của câu hỏi nên nhận 0/100 điểm.`
+      : refused
+        ? "Câu trả lời bị bỏ trống hoặc từ chối trả lời nên nhận 0/100 điểm và không đóng góp bằng chứng cho nhóm năng lực mục tiêu."
+        : hasMemoryEvasion
+          ? `Câu trả lời chỉ đạt ${turnScore100}/100 (${turnScore5.toFixed(2)}/5,0) do ứng viên thừa nhận không còn nhớ cách triển khai trong dự án (${wordCount} từ), dẫn tới thiếu hụt hoàn toàn bằng chứng kỹ thuật và cơ chế xử lý cụ thể.`
+          : `Câu trả lời đạt ${turnScore100}/100 (${turnScore5.toFixed(2)}/5,0) nhờ điểm mạnh ở tiêu chí "${topCrit?.label}" (${topCrit?.score5.toFixed(2)}/5,0), thể hiện được mạch diễn đạt và khái niệm liên quan; tuy nhiên điểm chưa đạt mức Xuất sắc (≥85) do bị giới hạn bởi "${lowCrit?.label}" (${lowCrit?.score5.toFixed(2)}/5,0) khi còn thiếu ví dụ tình huống chi tiết và các ý kỳ vọng chuyên sâu.`;
 
   const contributionSummary = refused
-    ? `Lượt này đánh giá nhóm "${compMeta.label}" (trọng số ${compMeta.weightPct}% điểm tổng), nhưng do bỏ qua câu hỏi nên điểm lượt = 0 và làm giảm hệ số hoàn thành phiên phỏng vấn.`
+    ? `Lượt này đánh giá nhóm "${compMeta.label}" (trọng số ${compMeta.weightPct}% điểm tổng), nhưng do câu trả lời không hợp lệ/lạc đề nên điểm lượt = 0 và làm giảm hệ số hoàn thành phiên phỏng vấn.`
     : `Điểm lượt này (${turnScore100}/100) được tổng hợp có trọng số từ ${criteriaBreakdown.length} tiêu chí vi mô ở dưới, đóng góp trực tiếp vào nhóm "${compMeta.label}" (chiếm ${compMeta.weightPct}% Điểm tổng kết) và kết hợp cùng các câu hỏi còn lại theo tỷ lệ hoàn thành phiên để tạo ra Điểm tổng kết cuối cùng.`;
 
   return {
