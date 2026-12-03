@@ -1525,7 +1525,7 @@ export function DeviceCheckPage({ go }: Props) {
               autoPlay
               playsInline
               muted
-              className="meet-video block h-full w-full -scale-x-100 object-cover"
+              className="meet-video block h-full w-full object-cover"
             />
             {(!cameraActive || !cameraOn) && (
               <div className="meet-cam-off absolute inset-0 z-[2] flex flex-col items-center justify-center bg-slate-900">

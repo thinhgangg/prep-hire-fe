@@ -863,6 +863,10 @@ export function CandidateCreateInterview() {
 
   const hasCvSelected = file !== null;
   const hasJobSelected = Boolean(effectiveJob);
+  const isQuestionCountLocked = jobMode === "system" && Boolean(selectedJob);
+  const effectiveNumQuestions = isQuestionCountLocked
+    ? selectedJob?.interview_max_questions ?? 8
+    : numQuestions;
 
   const drop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -916,7 +920,7 @@ export function CandidateCreateInterview() {
         jdText: jobMode === "upload" ? customJdText : null,
         jobTitle: effectiveJob.title,
         jobCompany: effectiveJob.company,
-        maxQuestions: numQuestions,
+        maxQuestions: effectiveNumQuestions,
         userId: user?.user_id_num || user?.id,
       });
 
@@ -940,7 +944,7 @@ export function CandidateCreateInterview() {
         sessionStorage.setItem("current_turn_index", "0");
         sessionStorage.setItem(
           "total_questions",
-          String(session.max_questions || numQuestions),
+          String(session.max_questions || effectiveNumQuestions),
         );
         sessionStorage.removeItem("interview_turns_history");
         sessionStorage.removeItem("interview_consent_accepted");
@@ -977,7 +981,7 @@ export function CandidateCreateInterview() {
       sessionStorage.getItem("selected_cv_name") ||
       "Hồ sơ CV đã tải lên";
     const displayNumQuestions =
-      Number(sessionStorage.getItem("total_questions")) || numQuestions;
+      Number(sessionStorage.getItem("total_questions")) || effectiveNumQuestions;
     const estMinLow = displayNumQuestions * 2;
     const estMinHigh = displayNumQuestions * 3;
 
@@ -1485,72 +1489,96 @@ export function CandidateCreateInterview() {
                   Cấu hình phiên
                 </h2>
                 <p className="m-0 mt-0.5 text-xs text-zinc-500">
-                  Chọn số lượng câu hỏi cho buổi phỏng vấn.
+                  {isQuestionCountLocked
+                    ? `Số câu hỏi được áp dụng theo cấu hình của vị trí ${selectedJob?.title}.`
+                    : "Chọn số lượng câu hỏi cho buổi phỏng vấn."}
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {[
-                {
-                  count: 3,
-                  label: "3 câu",
-                  time: "~10 phút",
-                  desc: "Phỏng vấn nhanh",
-                },
-                {
-                  count: 5,
-                  label: "5 câu",
-                  time: "~20 phút",
-                  desc: "Tiêu chuẩn",
-                },
-                {
-                  count: 8,
-                  label: "8 câu",
-                  time: "~35 phút",
-                  desc: "Đánh giá chuyên sâu",
-                },
-                {
-                  count: 10,
-                  label: "10 câu",
-                  time: "~45 phút",
-                  desc: "Toàn diện kỹ năng",
-                },
-              ].map((opt) => {
-                const active = numQuestions === opt.count;
-                return (
-                  <button
-                    key={opt.count}
-                    type="button"
-                    onClick={() => setNumQuestions(opt.count)}
-                    className={
-                      active
-                        ? "rounded-xl border-2 border-emerald-600 bg-emerald-50/50 p-3.5 text-left transition-colors cursor-pointer"
-                        : "rounded-xl border border-zinc-200 bg-white p-3.5 text-left transition-colors hover:border-zinc-300 hover:bg-zinc-50 cursor-pointer"
-                    }
-                  >
-                    <div className="flex items-center justify-between">
-                      <span
-                        className={
-                          active
-                            ? "text-base font-bold text-emerald-700"
-                            : "text-base font-bold text-zinc-950"
-                        }
-                      >
-                        {opt.label}
-                      </span>
-                      {active && <Check className="h-4 w-4 text-emerald-600" />}
+            {isQuestionCountLocked ? (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-semibold text-zinc-950">
+                      {effectiveNumQuestions} câu hỏi phỏng vấn
                     </div>
-                    <div className="mt-1 text-xs font-medium text-zinc-600">
-                      {opt.time}
+                    <div className="mt-0.5 text-xs text-zinc-600">
+                      Thời lượng dự kiến ~{effectiveNumQuestions * 2}–
+                      {effectiveNumQuestions * 3} phút · Cấu hình cố định bởi
+                      Nhà tuyển dụng
                     </div>
-                    <div className="mt-0.5 text-[11px] text-zinc-400">
-                      {opt.desc}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                  </div>
+                  <Badge variant="success" className="rounded-full px-3 py-1">
+                    Theo cấu hình Job
+                  </Badge>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {[
+                  {
+                    count: 3,
+                    label: "3 câu",
+                    time: "~10 phút",
+                    desc: "Phỏng vấn nhanh",
+                  },
+                  {
+                    count: 5,
+                    label: "5 câu",
+                    time: "~20 phút",
+                    desc: "Tiêu chuẩn",
+                  },
+                  {
+                    count: 8,
+                    label: "8 câu",
+                    time: "~35 phút",
+                    desc: "Đánh giá chuyên sâu",
+                  },
+                  {
+                    count: 10,
+                    label: "10 câu",
+                    time: "~45 phút",
+                    desc: "Toàn diện kỹ năng",
+                  },
+                ].map((opt) => {
+                  const active = numQuestions === opt.count;
+                  return (
+                    <button
+                      key={opt.count}
+                      type="button"
+                      onClick={() => setNumQuestions(opt.count)}
+                      className={
+                        active
+                          ? "rounded-xl border-2 border-emerald-600 bg-emerald-50/50 p-3.5 text-left transition-colors cursor-pointer"
+                          : "rounded-xl border border-zinc-200 bg-white p-3.5 text-left transition-colors hover:border-zinc-300 hover:bg-zinc-50 cursor-pointer"
+                      }
+                    >
+                      <div className="flex items-center justify-between">
+                        <span
+                          className={
+                            active
+                              ? "text-base font-bold text-emerald-700"
+                              : "text-base font-bold text-zinc-950"
+                          }
+                        >
+                          {opt.label}
+                        </span>
+                        {active && (
+                          <Check className="h-4 w-4 text-emerald-600" />
+                        )}
+                      </div>
+                      <div className="mt-1 text-xs font-medium text-zinc-600">
+                        {opt.time}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-zinc-400">
+                        {opt.desc}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </Card>
         </div>
 
@@ -1621,7 +1649,7 @@ export function CandidateCreateInterview() {
                   03 · Cấu hình phiên
                 </div>
                 <div className="mt-1.5 text-sm font-semibold text-zinc-950">
-                  {numQuestions} câu hỏi phỏng vấn
+                  {effectiveNumQuestions} câu hỏi phỏng vấn
                 </div>
               </div>
             </div>

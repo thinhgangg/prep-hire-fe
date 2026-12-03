@@ -62,6 +62,7 @@ export function JobsPage({ go }: Props) {
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "closed">(
     "all",
   );
+  const [hrScopeTab, setHrScopeTab] = useState<"mine" | "all">("mine");
   const [selectedJob, setSelectedJob] = useState<DbJob | null>(null);
 
   const currentPage = Math.max(
@@ -78,7 +79,7 @@ export function JobsPage({ go }: Props) {
 
   const loadJobs = async () => {
     try {
-      const managed = await listManagedJobs(150, user?.role === "HR");
+      const managed = await listManagedJobs(150, false);
       setJobList(managed);
     } catch {
       const fallback = await fetchRealJobs(true);
@@ -155,7 +156,23 @@ export function JobsPage({ go }: Props) {
     }
   };
 
+  const isHr = user?.role === "HR";
+  const currentUserId =
+    user?.user_id_num ?? (user?.id ? Number(user.id) : null);
+  const isMyJob = (job: DbJob) =>
+    Boolean(
+      currentUserId &&
+        Number.isFinite(currentUserId) &&
+        job.created_by_user_id === currentUserId,
+    );
+  const canManageJob = (job: DbJob) => !isHr || isMyJob(job);
+
+  const myJobsCount = isHr ? jobList.filter(isMyJob).length : jobList.length;
+
   const filtered = jobList.filter((j) => {
+    if (isHr && hrScopeTab === "mine" && !isMyJob(j)) {
+      return false;
+    }
     const matchesSearch =
       j.title.toLowerCase().includes(query.toLowerCase()) ||
       j.company.toLowerCase().includes(query.toLowerCase()) ||
@@ -191,6 +208,26 @@ export function JobsPage({ go }: Props) {
           ) : undefined
         }
       />
+
+      {isHr && (
+        <Tabs
+          value={hrScopeTab}
+          onValueChange={(v) => {
+            setHrScopeTab(v as "mine" | "all");
+            setCurrentPage(1);
+          }}
+          className="mb-4"
+        >
+          <TabsList>
+            <TabsTrigger value="mine">
+              Công việc của bạn ({myJobsCount})
+            </TabsTrigger>
+            <TabsTrigger value="all">
+              Tất cả công việc ({jobList.length})
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+      )}
 
       <FilterToolbar
         className="mb-5"
@@ -240,6 +277,7 @@ export function JobsPage({ go }: Props) {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {paginated.map((j) => {
               const isClosed = j.status === "closed";
+              const manageable = canManageJob(j);
 
               return (
                 <JobCard
@@ -253,52 +291,62 @@ export function JobsPage({ go }: Props) {
                   onClick={() => setSelectedJob(j)}
                   footer={
                     <>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleStatus(j)}
-                        title="Nhấn để chuyển trạng thái Mở / Đóng"
-                        className="border-0 bg-transparent p-0 cursor-pointer"
-                      >
+                      {manageable ? (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleStatus(j)}
+                          title="Nhấn để chuyển trạng thái Mở / Đóng"
+                          className="border-0 bg-transparent p-0 cursor-pointer"
+                        >
+                          <StatusBadge status={isClosed ? "closed" : "open"} />
+                        </button>
+                      ) : (
                         <StatusBadge status={isClosed ? "closed" : "open"} />
-                      </button>
-                      <div className="flex items-center gap-1">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 w-8 p-0 text-zinc-500 hover:text-indigo-600"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void openJobReport(j);
-                          }}
-                          title="Báo cáo JD"
-                        >
-                          <BarChart3 className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 w-8 p-0 text-zinc-500 hover:text-zinc-950"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openEditModal(j);
-                          }}
-                          title="Chỉnh sửa"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 w-8 p-0 text-zinc-400 hover:text-red-600"
-                          onClick={() => handleDeleteJob(j)}
-                          title="Xóa vị trí"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
+                      )}
+                      {manageable ? (
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 w-8 p-0 text-zinc-500 hover:text-indigo-600"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void openJobReport(j);
+                            }}
+                            title="Báo cáo JD"
+                          >
+                            <BarChart3 className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 w-8 p-0 text-zinc-500 hover:text-zinc-950"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditModal(j);
+                            }}
+                            title="Chỉnh sửa"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 w-8 p-0 text-zinc-400 hover:text-red-600"
+                            onClick={() => handleDeleteJob(j)}
+                            title="Xóa vị trí"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] font-medium text-zinc-400">
+                          Chỉ xem
+                        </span>
+                      )}
                     </>
                   }
                 />
@@ -326,45 +374,52 @@ export function JobsPage({ go }: Props) {
         onClose={() => setSelectedJob(null)}
         footer={(detail) =>
           selectedJob ? (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+            canManageJob(selectedJob) ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openJobReport(selectedJob)}
+                  >
+                    <BarChart3 className="h-3.5 w-3.5" /> Báo cáo JD
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openEditModal(selectedJob, detail)}
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> Chỉnh sửa
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleToggleStatus(selectedJob)}
+                  >
+                    {selectedJob.status === "closed"
+                      ? "Mở lại vị trí"
+                      : "Đóng vị trí"}
+                  </Button>
+                </div>
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
-                  onClick={() => openJobReport(selectedJob)}
+                  className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                  onClick={() => handleDeleteJob(selectedJob)}
                 >
-                  <BarChart3 className="h-3.5 w-3.5" /> Báo cáo JD
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => openEditModal(selectedJob, detail)}
-                >
-                  <Pencil className="h-3.5 w-3.5" /> Chỉnh sửa
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleToggleStatus(selectedJob)}
-                >
-                  {selectedJob.status === "closed"
-                    ? "Mở lại vị trí"
-                    : "Đóng vị trí"}
+                  <Trash2 className="h-3.5 w-3.5" /> Xóa
                 </Button>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                onClick={() => handleDeleteJob(selectedJob)}
-              >
-                <Trash2 className="h-3.5 w-3.5" /> Xóa
-              </Button>
-            </div>
+            ) : (
+              <div className="text-xs text-zinc-500">
+                Vị trí này thuộc hệ thống hoặc nhà tuyển dụng khác (chế độ chỉ
+                xem).
+              </div>
+            )
           ) : null
         }
       />
