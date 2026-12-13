@@ -13,7 +13,6 @@ import {
   ShieldCheck,
   Users,
   UserX,
-  Volume2,
 } from "lucide-react";
 import { KpiCard } from "@/components/dashboard/KpiCard";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -28,9 +27,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  getLocalSessionVideoPreview,
+  getLocalViolationClipPreviews,
   getSessionEvidenceVideo,
-  type SessionEvidenceVideo,
+  type SessionViolationClip,
 } from "@/services/evidenceApi";
 import {
   persistedGazeToReportResult,
@@ -44,8 +43,10 @@ import {
   INTEGRITY_RUBRIC,
   type IntegrityRank,
 } from "@/utils/integrityRubric";
-
-const PRE_ROLL_SECONDS = 3;
+import {
+  getIntegrityRankLabel,
+  getInterviewStageLabel,
+} from "@/utils/uiLabels";
 
 function loadLocalSessionGaze(sessionId?: string): GazeReportResult | null {
   if (!sessionId || sessionId === "latest") return null;
@@ -55,27 +56,6 @@ function loadLocalSessionGaze(sessionId?: string): GazeReportResult | null {
   } catch {
     return null;
   }
-}
-
-function parseTimestampToSec(ts?: string): number {
-  if (!ts) return 0;
-  const parts = ts
-    .trim()
-    .split(":")
-    .map((p) => Number.parseFloat(p));
-  if (parts.some((n) => !Number.isFinite(n))) return 0;
-  if (parts.length === 2) return Math.max(0, parts[0] * 60 + parts[1]);
-  if (parts.length === 3) {
-    return Math.max(0, parts[0] * 3600 + parts[1] * 60 + parts[2]);
-  }
-  return Math.max(0, parts[0] || 0);
-}
-
-function formatClock(sec: number): string {
-  const safe = Math.max(0, Math.floor(sec));
-  const m = Math.floor(safe / 60);
-  const s = safe % 60;
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
 function formatBytes(bytes?: number | null): string | null {
@@ -111,26 +91,22 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
       Boolean(sessionId && sessionId !== "latest") &&
       !loadLocalSessionGaze(sessionId),
   );
-  const [evidenceVideo, setEvidenceVideo] =
-    useState<SessionEvidenceVideo | null>(null);
-  const [localVideoUrl, setLocalVideoUrl] = useState<string | null>(
-    () => getLocalSessionVideoPreview(sessionId)?.url || null,
+  const [remoteClips, setRemoteClips] = useState<SessionViolationClip[]>([]);
+  const [localClips, setLocalClips] = useState<SessionViolationClip[]>(() =>
+    getLocalViolationClipPreviews(sessionId),
   );
-  const [videoDurationSec, setVideoDurationSec] = useState<number>(
-    () => getLocalSessionVideoPreview(sessionId)?.durationSec || 0,
-  );
-  const [loadingVideo, setLoadingVideo] = useState<boolean>(
+  const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
+  const [loadingClips, setLoadingClips] = useState<boolean>(
     () =>
       Boolean(sessionId && sessionId !== "latest") &&
-      !getLocalSessionVideoPreview(sessionId),
+      getLocalViolationClipPreviews(sessionId).length === 0,
   );
   const [selectedSnapshot, setSelectedSnapshot] = useState<GazeEvent | null>(
     null,
   );
-  const [activeVideoEvent, setActiveVideoEvent] = useState<{
-    event: GazeEvent;
-    seekSec: number;
-  } | null>(null);
+  const [activeClipEvent, setActiveClipEvent] = useState<GazeEvent | null>(
+    null,
+  );
   const [filterMode, setFilterMode] = useState<"all" | "evidence">("all");
 
   const videoCardRef = useRef<HTMLDivElement | null>(null);
@@ -141,20 +117,20 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
     const local = loadLocalSessionGaze(sessionId);
     setGazeData(local);
 
-    const localPreview = getLocalSessionVideoPreview(sessionId);
-    setLocalVideoUrl(localPreview?.url || null);
-    setVideoDurationSec(localPreview?.durationSec || 0);
-    setEvidenceVideo(null);
-    setActiveVideoEvent(null);
+    const cachedClips = getLocalViolationClipPreviews(sessionId);
+    setLocalClips(cachedClips);
+    setRemoteClips([]);
+    setSelectedClipId(cachedClips[0]?.clip_id || null);
+    setActiveClipEvent(null);
 
     if (!sessionId || sessionId === "latest") {
       setLoading(false);
-      setLoadingVideo(false);
+      setLoadingClips(false);
       return;
     }
 
     setLoading(!local);
-    setLoadingVideo(!localPreview);
+    setLoadingClips(cachedClips.length === 0);
 
     getSessionGazeReport(sessionId)
       .then((remote) => {
@@ -170,15 +146,13 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
     getSessionEvidenceVideo(sessionId)
       .then((vid) => {
         if (!mounted) return;
-        if (vid && vid.has_video && vid.signed_url) {
-          setEvidenceVideo(vid);
-          if (vid.duration_sec && vid.duration_sec > 0) {
-            setVideoDurationSec(vid.duration_sec);
-          }
+        if (vid?.clips && vid.clips.length > 0) {
+          setRemoteClips(vid.clips);
+          setSelectedClipId((prev) => prev || vid.clips![0].clip_id);
         }
       })
       .finally(() => {
-        if (mounted) setLoadingVideo(false);
+        if (mounted) setLoadingClips(false);
       });
 
     return () => {
@@ -186,7 +160,60 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
     };
   }, [sessionId]);
 
-  const videoUrl = evidenceVideo?.signed_url || localVideoUrl || null;
+  // Merge remote signed violation clips with local in-memory previews (remote takes precedence)
+  const mergedClips: SessionViolationClip[] = (() => {
+    const byId = new Map<string, SessionViolationClip>();
+    for (const c of localClips) {
+      byId.set(c.clip_id, c);
+    }
+    for (const c of remoteClips) {
+      const existing = byId.get(c.clip_id);
+      byId.set(c.clip_id, {
+        ...existing,
+        ...c,
+        duration_sec: c.duration_sec ?? existing?.duration_sec ?? null,
+        thumbnail_signed_url:
+          c.thumbnail_signed_url || existing?.thumbnail_signed_url || null,
+      });
+    }
+    return Array.from(byId.values()).sort((a, b) =>
+      a.clip_id.localeCompare(b.clip_id),
+    );
+  })();
+
+  const clipById = new Map<string, SessionViolationClip>();
+  const clipByPath = new Map<string, SessionViolationClip>();
+  for (const c of mergedClips) {
+    clipById.set(c.clip_id, c);
+    if (c.clip_path) clipByPath.set(c.clip_path, c);
+  }
+
+  const resolveEventClip = (ev: GazeEvent): SessionViolationClip | null => {
+    if (ev.eventId && clipById.has(ev.eventId)) {
+      return clipById.get(ev.eventId)!;
+    }
+    if (ev.clipPath && clipByPath.has(ev.clipPath)) {
+      return clipByPath.get(ev.clipPath)!;
+    }
+    return null;
+  };
+
+  const resolveEventThumbnail = (ev: GazeEvent): string | null => {
+    const clip = resolveEventClip(ev);
+    if (clip?.thumbnail_signed_url) return clip.thumbnail_signed_url;
+    return ev.snapshotUrl || null;
+  };
+
+  const hasClips = mergedClips.length > 0;
+  const activeClip =
+    mergedClips.find((c) => c.clip_id === selectedClipId) ||
+    mergedClips[0] ||
+    null;
+  const activeClipUrl = activeClip?.signed_url || null;
+  const totalClipsBytes = mergedClips.reduce(
+    (sum, c) => sum + (c.size_bytes || 0),
+    0,
+  );
   const hasCameraData = Boolean(
     gazeData && (gazeData.camera_active ?? gazeData.face_presence_pct > 0),
   );
@@ -201,30 +228,17 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
 
   const integrity = hasCameraData ? gazeData?.integrity || null : null;
   const events: GazeEvent[] = hasCameraData ? gazeData?.events || [] : [];
-  const evidenceCount = events.filter((e) => Boolean(e.snapshotUrl)).length;
+  const evidenceCount = events.filter((e) =>
+    Boolean(resolveEventClip(e) || e.snapshotUrl),
+  ).length;
   const displayedEvents =
     filterMode === "evidence"
-      ? events.filter((e) => Boolean(e.snapshotUrl))
+      ? events.filter((e) => Boolean(resolveEventClip(e) || e.snapshotUrl))
       : events;
 
-  const totalTimelineSec = Math.max(
-    videoDurationSec || 0,
-    gazeData?.total_duration_seconds || 0,
-    events.reduce(
-      (maxSec, ev) =>
-        Math.max(
-          maxSec,
-          parseTimestampToSec(ev.timestamp) + (ev.duration || 0),
-        ),
-      0,
-    ),
-  );
-
-  const seekToEvent = (ev: GazeEvent) => {
-    if (!videoUrl) return;
-    const rawSec = parseTimestampToSec(ev.timestamp);
-    const targetSec = Math.max(0, rawSec - PRE_ROLL_SECONDS);
-    setActiveVideoEvent({ event: ev, seekSec: targetSec });
+  const playViolationClip = (ev: GazeEvent, clip: SessionViolationClip) => {
+    setSelectedClipId(clip.clip_id);
+    setActiveClipEvent(ev);
     setSelectedSnapshot(null);
 
     videoCardRef.current?.scrollIntoView({
@@ -232,42 +246,26 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
       block: "center",
     });
 
-    const player = videoPlayerRef.current;
-    if (!player) return;
-
-    const performSeekAndPlay = () => {
+    const playFromStart = () => {
+      const player = videoPlayerRef.current;
+      if (!player) return;
       try {
-        player.currentTime = targetSec;
+        player.currentTime = 0;
         void player.play().catch(() => {});
       } catch {}
     };
 
-    if (player.readyState >= 1) {
-      if (!Number.isFinite(player.duration) || player.duration === Infinity) {
-        // Fallback for any legacy WebM without duration metadata
-        const onTimeFix = () => {
-          player.removeEventListener("timeupdate", onTimeFix);
-          performSeekAndPlay();
-        };
-        player.addEventListener("timeupdate", onTimeFix);
-        try {
-          player.currentTime = 1e6;
-        } catch {
-          player.removeEventListener("timeupdate", onTimeFix);
-          performSeekAndPlay();
-        }
-      } else {
-        performSeekAndPlay();
-      }
+    if (activeClip?.clip_id === clip.clip_id) {
+      playFromStart();
     } else {
-      const onLoaded = () => {
-        player.removeEventListener("loadedmetadata", onLoaded);
-        performSeekAndPlay();
-      };
-      player.addEventListener("loadedmetadata", onLoaded);
-      try {
-        player.load();
-      } catch {}
+      setTimeout(playFromStart, 80);
+    }
+  };
+
+  const handleOpenEventClip = (ev: GazeEvent) => {
+    const matchedClip = resolveEventClip(ev);
+    if (matchedClip && matchedClip.signed_url) {
+      playViolationClip(ev, matchedClip);
     }
   };
 
@@ -279,7 +277,7 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
     );
   }
 
-  const videoSizeLabel = formatBytes(evidenceVideo?.size_bytes);
+  const totalClipsSizeLabel = formatBytes(totalClipsBytes);
 
   return (
     <div className="space-y-5">
@@ -358,8 +356,8 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
               <ShieldAlert className="h-4 w-4" />
               <AlertDescription>
                 Hệ thống phát hiện có từ 2 khuôn mặt trong khung hình kéo dài từ
-                1,5 giây trở lên — xếp hạng tự động hạ xuống mức <b>LOW</b> để
-                HR ưu tiên kiểm tra lại mốc video bên dưới.
+                1,5 giây trở lên — xếp hạng tự động hạ xuống mức <b>Thấp</b> để
+                nhà tuyển dụng ưu tiên kiểm tra lại mốc video bên dưới.
               </AlertDescription>
             </Alert>
           )}
@@ -415,7 +413,7 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
                             variant={rankBadgeVariant(q.rank)}
                             className="rounded-full text-[10px]"
                           >
-                            {q.rank}
+                            {getIntegrityRankLabel(q.rank)}
                           </Badge>
                         </td>
                       </tr>
@@ -529,131 +527,6 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
         />
       </section>
 
-      {/* Full-Session Evidence Video Player (Video + Audio) */}
-      {(videoUrl || loadingVideo) && (
-        <div ref={videoCardRef}>
-          <Card className="overflow-hidden rounded-2xl border border-zinc-200 bg-white p-6">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-800">
-                  <Film className="h-4 w-4" />
-                </div>
-                <div>
-                  <h3 className="m-0 text-base font-bold text-zinc-950">
-                    Video ghi hình toàn phiên
-                  </h3>
-                </div>
-              </div>
-
-              {videoUrl && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full"
-                  asChild
-                >
-                  <a
-                    href={videoUrl}
-                    download={`interview-${sessionId || "session"}.webm`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <Download className="h-3.5 w-3.5" /> Tải video
-                  </a>
-                </Button>
-              )}
-            </div>
-
-            {loadingVideo && !videoUrl ? (
-              <div className="flex h-[260px] items-center justify-center rounded-xl border border-dashed border-zinc-200 bg-zinc-50 text-sm text-zinc-500">
-                Đang tải đường dẫn video bảo mật...
-              </div>
-            ) : (
-              <>
-                <div className="overflow-hidden rounded-xl border border-zinc-200 bg-zinc-950">
-                  <video
-                    ref={videoPlayerRef}
-                    src={videoUrl || undefined}
-                    controls
-                    playsInline
-                    preload="metadata"
-                    onLoadedMetadata={(e) => {
-                      const d = e.currentTarget.duration;
-                      if (Number.isFinite(d) && d > 0) {
-                        setVideoDurationSec(d);
-                      }
-                    }}
-                    className="mx-auto max-h-[420px] w-full bg-zinc-950 object-contain"
-                  />
-                </div>
-
-                {/* Active Jump Notice */}
-                {activeVideoEvent && (
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2 text-xs text-emerald-900">
-                    <span className="font-medium">
-                      Đang xem mốc{" "}
-                      <b className="font-mono">
-                        {activeVideoEvent.event.timestamp}
-                      </b>{" "}
-                      : {activeVideoEvent.event.description}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => seekToEvent(activeVideoEvent.event)}
-                      className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
-                    >
-                      <Play className="h-3 w-3" /> Phát lại đoạn này
-                    </button>
-                  </div>
-                )}
-
-                {/* Interactive Violation Marker Rail */}
-                {events.length > 0 && totalTimelineSec > 0 && (
-                  <div className="mt-3.5">
-                    <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-zinc-500">
-                      <span>
-                        Mốc vi phạm trên video (bấm chấm màu để nhảy tới
-                      </span>
-                      <span className="font-mono tabular-nums">
-                        00:00 — {formatClock(totalTimelineSec)}
-                      </span>
-                    </div>
-                    <div className="relative h-5 rounded-full border border-zinc-200 bg-zinc-100/80 px-2">
-                      {events.map((ev, idx) => {
-                        const sec = parseTimestampToSec(ev.timestamp);
-                        const pct = Math.min(
-                          98,
-                          Math.max(2, (sec / totalTimelineSec) * 100),
-                        );
-                        const isSevere =
-                          ev.type === "second_person" ||
-                          ev.type === "off_screen";
-                        const isLookUp = ev.behavior === "LOOK_UP";
-                        const pinColor = isSevere
-                          ? "bg-red-500 hover:bg-red-600"
-                          : isLookUp
-                            ? "bg-sky-500 hover:bg-sky-600"
-                            : "bg-amber-500 hover:bg-amber-600";
-                        return (
-                          <button
-                            key={`marker-${ev.timestamp}-${idx}`}
-                            type="button"
-                            onClick={() => seekToEvent(ev)}
-                            style={{ left: `${pct}%` }}
-                            title={`${ev.timestamp} · ${ev.description} (Bấm để phát từ ${formatClock(Math.max(0, sec - PRE_ROLL_SECONDS))})`}
-                            className={`absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-xs transition-transform hover:scale-125 cursor-pointer p-0 ${pinColor}`}
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </Card>
-        </div>
-      )}
-
       {/* Event Timeline */}
       <Card className="rounded-2xl border border-zinc-200 bg-white p-6">
         <div className="mb-4">
@@ -671,9 +544,9 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
               Chưa có dữ liệu phân tích ánh mắt
             </h4>
             <p className="m-0 mt-1.5 max-w-md text-xs leading-relaxed text-zinc-500">
-              Phiên phỏng vấn này được thực hiện khi camera tắt, chưa được đồng
-              bộ dữ liệu gaze lên máy chủ, hoặc trình duyệt không hỗ trợ
-              MediaPipe FaceLandmarker.
+              Phiên phỏng vấn này được thực hiện khi camera tắt, chưa kịp đồng
+              bộ dữ liệu theo dõi hướng nhìn lên hệ thống, hoặc trình duyệt
+              không hỗ trợ nhận diện khuôn mặt.
             </p>
           </div>
         ) : (
@@ -686,7 +559,9 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
                 </span>
                 {evidenceCount > 0 && (
                   <Badge variant="warning" className="text-[11px]">
-                    {evidenceCount} ảnh bằng chứng
+                    {hasClips
+                      ? `${mergedClips.length} clip bằng chứng`
+                      : `${evidenceCount} ảnh bằng chứng`}
                   </Badge>
                 )}
               </div>
@@ -707,7 +582,9 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
                   className="h-7 rounded-lg text-xs"
                   onClick={() => setFilterMode("evidence")}
                 >
-                  Có ảnh chụp ({evidenceCount})
+                  {hasClips
+                    ? `Có clip (${evidenceCount})`
+                    : `Có ảnh chụp (${evidenceCount})`}
                 </Button>
               </div>
             </div>
@@ -736,17 +613,19 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
                       : x.behavior
                         ? INTEGRITY_RUBRIC.BEHAVIORS[x.behavior]?.label
                         : null;
-                  const targetSeekSec = Math.max(
-                    0,
-                    parseTimestampToSec(x.timestamp) - PRE_ROLL_SECONDS,
-                  );
+                  const eventClip = resolveEventClip(x);
+                  const eventThumb = resolveEventThumbnail(x);
+                  const hasEventClip = Boolean(eventClip?.signed_url);
                   const isActiveEvent =
-                    activeVideoEvent?.event.timestamp === x.timestamp &&
-                    activeVideoEvent?.event.description === x.description;
+                    (eventClip &&
+                      activeClip?.clip_id === eventClip.clip_id &&
+                      activeClipEvent !== null) ||
+                    (activeClipEvent?.timestamp === x.timestamp &&
+                      activeClipEvent?.description === x.description);
 
                   return (
                     <div
-                      key={`${x.timestamp}-${i}`}
+                      key={`${x.eventId || x.timestamp}-${i}`}
                       className="relative mb-3.5 flex items-stretch"
                     >
                       <div
@@ -762,11 +641,11 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
                       >
                         <div className="min-w-0 flex-1">
                           <div className="mb-1.5 flex flex-wrap items-center gap-2">
-                            {videoUrl ? (
+                            {hasEventClip ? (
                               <button
                                 type="button"
-                                onClick={() => seekToEvent(x)}
-                                title={`Phát video từ ${formatClock(targetSeekSec)}`}
+                                onClick={() => handleOpenEventClip(x)}
+                                title={`Phát clip vi phạm tại mốc ${x.timestamp}`}
                                 className="inline-flex items-center gap-1 rounded bg-zinc-900 px-2 py-0.5 font-mono text-[11px] font-bold text-white transition-colors hover:bg-emerald-700 cursor-pointer border-0"
                               >
                                 <Play className="h-2.5 w-2.5 fill-current" />
@@ -794,7 +673,9 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
                             {x.questionIndex && (
                               <Badge variant="outline" className="text-[11px]">
                                 Câu {x.questionIndex}
-                                {x.stage ? ` · ${x.stage.toUpperCase()}` : ""}
+                                {x.stage
+                                  ? ` · ${getInterviewStageLabel(x.stage)}`
+                                  : ""}
                               </Badge>
                             )}
                             <Badge variant="secondary" className="text-[11px]">
@@ -820,40 +701,45 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
                               "{x.questionText}"
                             </p>
                           )}
-                          {videoUrl && (
+                          {hasEventClip && eventClip && (
                             <div className="mt-2">
                               <button
                                 type="button"
-                                onClick={() => seekToEvent(x)}
+                                onClick={() => playViolationClip(x, eventClip)}
                                 className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/80 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 cursor-pointer"
                               >
                                 <Play className="h-3 w-3 fill-current" />
-                                Xem đoạn video từ {formatClock(targetSeekSec)}
+                                Xem clip vi phạm
+                                {eventClip.duration_sec || x.clipDurationSec
+                                  ? ` (${Math.round(eventClip.duration_sec || x.clipDurationSec || 0)}s)`
+                                  : ""}
                               </button>
                             </div>
                           )}
                         </div>
 
-                        {x.snapshotUrl && (
+                        {eventThumb && (
                           <button
                             type="button"
                             onClick={() =>
-                              videoUrl ? seekToEvent(x) : setSelectedSnapshot(x)
+                              hasEventClip && eventClip
+                                ? playViolationClip(x, eventClip)
+                                : setSelectedSnapshot(x)
                             }
                             title={
-                              videoUrl
-                                ? `Bấm để phát video từ ${formatClock(targetSeekSec)}`
+                              hasEventClip
+                                ? `Bấm để phát clip vi phạm (${x.timestamp})`
                                 : "Bấm để phóng to bằng chứng"
                             }
                             className="group relative h-[60px] w-[90px] shrink-0 overflow-hidden rounded-lg border border-zinc-200 bg-zinc-950 p-0 cursor-pointer"
                           >
                             <img
-                              src={x.snapshotUrl}
-                              alt="Bằng chứng hướng nhìn"
+                              src={eventThumb}
+                              alt="Ảnh xem trước mốc vi phạm"
                               className="h-full w-full object-cover"
                             />
                             <span className="absolute inset-0 flex items-center justify-center bg-zinc-950/50 opacity-0 transition-opacity group-hover:opacity-100">
-                              {videoUrl ? (
+                              {hasEventClip ? (
                                 <Play className="h-4 w-4 fill-white text-white" />
                               ) : (
                                 <Eye className="h-4 w-4 text-white" />
@@ -874,7 +760,7 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
           <div>
             <div className="font-semibold text-zinc-900">
-              Lưu ý theo Rubric đánh giá độ trung thực
+              Lưu ý về tiêu chí đánh giá độ trung thực
             </div>
             <p className="m-0 mt-0.5 leading-relaxed text-zinc-500">
               {INTEGRITY_DISCLAIMER}
@@ -882,6 +768,130 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
           </div>
         </div>
       </Card>
+
+      {/* Violation Clips Player (positioned right below Event Timeline) */}
+      {(hasClips || loadingClips) && (
+        <div ref={videoCardRef}>
+          <Card className="overflow-hidden rounded-2xl border border-zinc-200 bg-white p-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-800">
+                  <Film className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="m-0 text-base font-bold text-zinc-950">
+                      Clip bằng chứng vi phạm
+                    </h3>
+                  </div>
+                </div>
+              </div>
+
+              {activeClipUrl && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="rounded-full"
+                  asChild
+                >
+                  <a
+                    href={activeClipUrl}
+                    download={`clip-${activeClip?.clip_id || "violation"}.webm`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Tải clip này
+                  </a>
+                </Button>
+              )}
+            </div>
+
+            {loadingClips && !activeClipUrl ? (
+              <div className="flex h-[240px] items-center justify-center rounded-xl border border-dashed border-zinc-200 bg-zinc-50 text-sm text-zinc-500">
+                Đang tải danh sách clip bằng chứng...
+              </div>
+            ) : (
+              <>
+                <div className="overflow-hidden rounded-xl border border-zinc-200 bg-zinc-950">
+                  <video
+                    key={activeClip?.clip_id || "clip"}
+                    ref={videoPlayerRef}
+                    src={activeClipUrl || undefined}
+                    poster={activeClip?.thumbnail_signed_url || undefined}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className="mx-auto max-h-[420px] w-full bg-zinc-950 object-contain"
+                  />
+                </div>
+
+                {activeClipEvent && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2 text-xs text-emerald-900">
+                    <span className="font-medium">
+                      Đang xem mốc{" "}
+                      <b className="font-mono">{activeClipEvent.timestamp}</b> :{" "}
+                      {activeClipEvent.description}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEventClip(activeClipEvent)}
+                      className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
+                    >
+                      <Play className="h-3 w-3" /> Phát lại đoạn này
+                    </button>
+                  </div>
+                )}
+
+                {mergedClips.length > 0 && (
+                  <div className="mt-3.5">
+                    <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-zinc-500">
+                      <span>Chọn nhanh clip vi phạm để xem lại</span>
+                      <span className="font-mono tabular-nums">
+                        {mergedClips.length} clip đã lưu
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {mergedClips.map((clip, idx) => {
+                        const matchedEv = events.find(
+                          (e) =>
+                            e.eventId === clip.clip_id ||
+                            e.clipPath === clip.clip_path,
+                        );
+                        const isSelected = activeClip?.clip_id === clip.clip_id;
+                        const label = matchedEv
+                          ? `${matchedEv.timestamp}`
+                          : `Clip #${idx + 1}`;
+                        return (
+                          <button
+                            key={clip.clip_id}
+                            type="button"
+                            onClick={() => {
+                              if (matchedEv) {
+                                playViolationClip(matchedEv, clip);
+                              } else {
+                                setSelectedClipId(clip.clip_id);
+                                setActiveClipEvent(null);
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                              isSelected
+                                ? "border-emerald-500 bg-emerald-50 text-emerald-800"
+                                : "border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-300 hover:bg-zinc-100"
+                            }`}
+                          >
+                            <Play className="h-2.5 w-2.5 fill-current" />
+                            <span>{label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </Card>
+        </div>
+      )}
 
       <Dialog
         open={Boolean(selectedSnapshot)}
@@ -934,7 +944,7 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
                             <Badge variant="secondary" className="text-[11px]">
                               Câu {selectedSnapshot.questionIndex}
                               {selectedSnapshot.stage
-                                ? ` · ${selectedSnapshot.stage.toUpperCase()}`
+                                ? ` · ${getInterviewStageLabel(selectedSnapshot.stage)}`
                                 : ""}
                             </Badge>
                           </>
@@ -954,7 +964,7 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
                   />
                 ) : (
                   <div className="text-sm text-zinc-400">
-                    Không có hình ảnh snapshot
+                    Không có hình ảnh minh chứng
                   </div>
                 )}
               </div>
@@ -978,16 +988,6 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {videoUrl && (
-                    <Button
-                      type="button"
-                      variant="brand"
-                      size="sm"
-                      onClick={() => seekToEvent(selectedSnapshot)}
-                    >
-                      <Play className="h-3.5 w-3.5" /> Phát video mốc này
-                    </Button>
-                  )}
                   {selectedSnapshot.snapshotUrl && (
                     <Button variant="outline" size="sm" asChild>
                       <a

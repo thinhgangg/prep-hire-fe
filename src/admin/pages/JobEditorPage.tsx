@@ -42,6 +42,12 @@ import {
   uploadManagedJobFile,
   type ManagedJobPayload,
 } from "@/services/jobApi";
+import {
+  EMPLOYMENT_TYPE_OPTIONS,
+  JOB_LEVEL_OPTIONS,
+  getEmploymentTypeLabel,
+  getJobLevelLabel,
+} from "@/utils/uiLabels";
 
 type Props = { go: (page: Page) => void };
 
@@ -186,7 +192,8 @@ export function JobEditorPage({ go }: Props) {
         toast.success(`Đã cập nhật vị trí "${form.title}".`);
       } else if (createMode === "upload") {
         if (!jdFile) {
-          const msg = "Vui lòng chọn file JD (PDF, DOCX, TXT hoặc MD).";
+          const msg =
+            "Vui lòng chọn tệp mô tả công việc (PDF, DOCX, TXT hoặc MD).";
           setError(msg);
           toast.error(msg);
           setSubmitting(false);
@@ -244,7 +251,7 @@ export function JobEditorPage({ go }: Props) {
           }
           subtitle={
             isEdit
-              ? "Cập nhật nội dung JD và cấu hình phỏng vấn cho vị trí này"
+              ? "Cập nhật mô tả công việc và cấu hình phỏng vấn cho vị trí này"
               : "Thiết lập mô tả công việc, tiêu chí tuyển dụng và cấu hình phòng phỏng vấn AI cho ứng viên"
           }
           actions={
@@ -331,7 +338,7 @@ export function JobEditorPage({ go }: Props) {
                           <UploadCloud className="h-5 w-5" />
                         </div>
                         <h3 className="m-0 text-sm font-semibold text-zinc-950">
-                          Kéo & thả file JD vào đây
+                          Kéo & thả tệp mô tả công việc vào đây
                         </h3>
                         <p className="m-0 mt-1 text-xs text-zinc-500">
                           hoặc{" "}
@@ -353,14 +360,14 @@ export function JobEditorPage({ go }: Props) {
                             {jdFile.name}
                           </div>
                           <div className="text-xs text-zinc-500">
-                            {(jdFile.size / 1024 / 1024).toFixed(2)} MB · File
-                            JD đã tiếp nhận
+                            {(jdFile.size / 1024 / 1024).toFixed(2)} MB · Tệp mô
+                            tả công việc đã tiếp nhận
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => setJdFile(null)}
-                          aria-label="Xóa tệp JD"
+                          aria-label="Xóa tệp mô tả công việc"
                           className="inline-flex h-8 w-8 items-center justify-center rounded-lg border-0 bg-transparent text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-900 cursor-pointer"
                         >
                           <X className="h-4 w-4" />
@@ -395,8 +402,8 @@ export function JobEditorPage({ go }: Props) {
                       }
                       placeholder={
                         createMode === "upload"
-                          ? "Để trống để AI tự trích xuất từ file JD"
-                          : "Ví dụ: Senior Backend Engineer"
+                          ? "Để trống để AI tự trích xuất từ tệp mô tả công việc"
+                          : "Ví dụ: Kỹ sư Backend (Senior)"
                       }
                     />
                   </div>
@@ -441,11 +448,11 @@ export function JobEditorPage({ go }: Props) {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="intern">Intern</SelectItem>
-                        <SelectItem value="junior">Junior</SelectItem>
-                        <SelectItem value="mid">Middle</SelectItem>
-                        <SelectItem value="senior">Senior</SelectItem>
-                        <SelectItem value="lead">Lead / Principal</SelectItem>
+                        {JOB_LEVEL_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -462,11 +469,11 @@ export function JobEditorPage({ go }: Props) {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="Full-time">Full-time</SelectItem>
-                        <SelectItem value="Part-time">Part-time</SelectItem>
-                        <SelectItem value="Remote">Remote</SelectItem>
-                        <SelectItem value="Hybrid">Hybrid</SelectItem>
-                        <SelectItem value="Internship">Internship</SelectItem>
+                        {EMPLOYMENT_TYPE_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -737,7 +744,13 @@ export function JobEditorPage({ go }: Props) {
                     Xem trước
                   </span>
                   <StatusBadge
-                    status={form.status === "closed" ? "closed" : "open"}
+                    status={
+                      form.status === "closed"
+                        ? "closed"
+                        : form.status === "draft"
+                          ? "draft"
+                          : "open"
+                    }
                   />
                 </div>
 
@@ -764,14 +777,13 @@ export function JobEditorPage({ go }: Props) {
                   </div>
 
                   <div className="flex flex-wrap gap-1.5">
-                    <Badge
-                      variant="secondary"
-                      className="text-[11px] uppercase"
-                    >
-                      {form.level || "mid"}
+                    <Badge variant="secondary" className="text-[11px]">
+                      {getJobLevelLabel(form.level || "mid")}
                     </Badge>
                     <Badge variant="outline" className="text-[11px]">
-                      {form.employment_type || "Full-time"}
+                      {getEmploymentTypeLabel(
+                        form.employment_type || "Full-time",
+                      )}
                     </Badge>
                     <Badge
                       variant="outline"
@@ -818,7 +830,7 @@ export function JobEditorPage({ go }: Props) {
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="inline-flex items-center gap-1.5">
-                      Gaze Tracking
+                      Giám sát hướng nhìn
                     </span>
                     <b
                       className={

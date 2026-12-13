@@ -73,6 +73,7 @@ export const INTEGRITY_DISCLAIMER =
   "Điểm độ trung thực chỉ để gợi ý HR xem lại các mốc video đã gắn cờ — hệ thống không tự kết luận ứng viên gian lận.";
 
 export type IntegrityViolationEpisode = {
+  eventId?: string;
   behavior: IntegrityBehaviorType;
   startSec: number;
   endSec: number;
@@ -84,6 +85,9 @@ export type IntegrityViolationEpisode = {
   stage?: string;
   activity?: string;
   snapshotUrl?: string;
+  clipPath?: string;
+  clipDurationSec?: number;
+  thumbnailPath?: string;
 };
 
 export type PenalizedViolationDetail = IntegrityViolationEpisode & {

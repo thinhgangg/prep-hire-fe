@@ -90,7 +90,7 @@ export function SystemHealthPage({ go }: Props) {
       <div className="space-y-6">
         <PageHeader
           title="Giám sát & Bảo trì Hệ thống"
-          subtitle="Theo dõi trạng thái hoạt động của Backend, Cơ sở dữ liệu, AI Service, STT và TTS"
+          subtitle="Theo dõi trạng thái hoạt động của máy chủ ứng dụng, cơ sở dữ liệu, dịch vụ AI, nhận diện giọng nói và tổng hợp giọng đọc"
           actions={
             <Button
               variant="outline"
@@ -147,7 +147,7 @@ export function SystemHealthPage({ go }: Props) {
                     icon={CheckCircle2}
                   />
                   <StatCard
-                    label="Độ trễ Database"
+                    label="Độ trễ cơ sở dữ liệu"
                     value={
                       health.database.latency_ms != null
                         ? `${health.database.latency_ms} ms`
@@ -158,7 +158,7 @@ export function SystemHealthPage({ go }: Props) {
                     icon={Database}
                   />
                   <StatCard
-                    label="Độ trễ AI Service"
+                    label="Độ trễ dịch vụ AI"
                     value={
                       health.ai_service.latency_ms != null
                         ? `${health.ai_service.latency_ms} ms`
@@ -169,9 +169,11 @@ export function SystemHealthPage({ go }: Props) {
                     icon={Cpu}
                   />
                   <StatCard
-                    label="Môi trường"
+                    label="Môi trường vận hành"
                     value={
-                      health.env === "production" ? "Production" : "Development"
+                      health.env === "production"
+                        ? "Chính thức"
+                        : "Phát triển"
                     }
                     icon={Server}
                   />
@@ -186,7 +188,7 @@ export function SystemHealthPage({ go }: Props) {
                     </div>
                     <div>
                       <h3 className="font-semibold text-zinc-900">
-                        PostgreSQL Database
+                        Cơ sở dữ liệu hệ thống
                       </h3>
                       <p className="text-xs text-zinc-500">
                         Độ trễ truy vấn:{" "}
@@ -240,12 +242,12 @@ export function SystemHealthPage({ go }: Props) {
                     </div>
                     <div>
                       <h3 className="font-semibold text-zinc-900">
-                        Module Speech-to-Text (STT)
+                        Dịch vụ Nhận diện giọng nói
                       </h3>
                       <p className="text-xs text-zinc-500">
                         {sttWorker?.ok
-                          ? `Đang dùng: ${sttWorker.device?.toUpperCase() === "CUDA" ? "Colab GPU (CUDA)" : "Local CPU"} · Model: ${sttWorker.model || health.stt.model_size}`
-                          : `Model: ${health.stt.model_size} · Thiết bị: ${(health.stt.device || "cpu").toUpperCase()}`}
+                          ? `Đang dùng: ${sttWorker.device?.toUpperCase() === "CUDA" ? "Máy chủ tăng tốc GPU" : "Máy chủ xử lý nội bộ"} · Gói mô hình: ${sttWorker.model || health.stt.model_size}`
+                          : `Gói mô hình: ${health.stt.model_size} · Phần cứng: ${(health.stt.device || "cpu").toUpperCase()}`}
                       </p>
                     </div>
                   </div>
@@ -257,7 +259,7 @@ export function SystemHealthPage({ go }: Props) {
                   <Input
                     value={colabUrlInput}
                     onChange={(e) => setColabUrlInput(e.target.value)}
-                    placeholder="URL STT (mặc định local hoặc link ngrok Colab GPU)"
+                    placeholder="Địa chỉ máy chủ nhận diện giọng nói (để trống nếu dùng mặc định)"
                     className="h-8 text-xs"
                   />
                   <Button
@@ -266,7 +268,7 @@ export function SystemHealthPage({ go }: Props) {
                     variant="outline"
                     onClick={() => {
                       setCustomSttUrl(colabUrlInput);
-                      toast.success("Đã cập nhật địa chỉ STT worker.");
+                      toast.success("Đã cập nhật địa chỉ máy chủ nhận diện giọng nói.");
                       void loadHealth();
                     }}
                   >
@@ -276,11 +278,11 @@ export function SystemHealthPage({ go }: Props) {
                     type="button"
                     size="sm"
                     variant="ghost"
-                    title="Khôi phục về STT mặc định (Local)"
+                    title="Khôi phục về máy chủ nhận diện mặc định"
                     onClick={() => {
                       setCustomSttUrl("");
                       setColabUrlInput(getSttApiBase());
-                      toast.success("Đã chuyển STT về máy chủ mặc định.");
+                      toast.success("Đã chuyển dịch vụ nhận diện giọng nói về mặc định.");
                       void loadHealth();
                     }}
                   >
@@ -298,10 +300,10 @@ export function SystemHealthPage({ go }: Props) {
                     </div>
                     <div>
                       <h3 className="font-semibold text-zinc-900">
-                        Module Text-to-Speech (TTS)
+                        Dịch vụ Tổng hợp giọng đọc
                       </h3>
                       <p className="text-xs text-zinc-500">
-                        Số file audio đã cache: {health.tts.cached_clips}
+                        Số tệp âm thanh lưu đệm: {health.tts.cached_clips}
                       </p>
                     </div>
                   </div>

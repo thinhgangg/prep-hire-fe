@@ -381,7 +381,7 @@ export function CandidatesPage({ go }: Props) {
                     <SelectItem value="all">Tất cả trạng thái</SelectItem>
                     <SelectItem value="completed">Đã hoàn thành</SelectItem>
                     <SelectItem value="incomplete">Chưa hoàn thành</SelectItem>
-                    <SelectItem value="shortlisted">Shortlist</SelectItem>
+                    <SelectItem value="shortlisted">Danh sách rút gọn</SelectItem>
                   </SelectContent>
                 </Select>
 
@@ -614,7 +614,7 @@ export function CandidatesPage({ go }: Props) {
                     variant="warning"
                     className="gap-1 rounded-full text-[11px]"
                   >
-                    <Star className="h-3 w-3 fill-current" /> Shortlist
+                    <Star className="h-3 w-3 fill-current" /> Danh sách rút gọn
                   </Badge>
                 )}
               </div>

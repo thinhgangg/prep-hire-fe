@@ -1,5 +1,7 @@
-import { getAuthHeaders, notifyUnauthorized } from "./authStorage";
+import { authFetch } from "./authFetch";
+import { notifyUnauthorized } from "./authStorage";
 import { isAsrHallucination } from "../utils/aiEvaluation";
+import { formatFriendlyHttpError } from "../utils/uiLabels";
 
 export function getSttApiBase(): string {
   const custom =
@@ -130,12 +132,12 @@ async function parseResponse<T>(response: Response): Promise<T> {
     notifyUnauthorized();
   }
   if (response.ok) return response.json() as Promise<T>;
-  let message = `HTTP ${response.status}`;
+  let detail: string | null = null;
   try {
     const body = await response.json();
-    message = body.detail || message;
+    detail = typeof body.detail === "string" ? body.detail : null;
   } catch {}
-  throw new Error(message);
+  throw new Error(formatFriendlyHttpError(response.status, detail));
 }
 
 export async function createSttJob(
@@ -153,9 +155,9 @@ export async function createSttJob(
   form.append("audio", audio, `answer.${extension}`);
   form.append("interview_id", interviewId);
   form.append("question_id", questionId);
-  const response = await fetch(`${base}/api/v1/stt/jobs`, {
+  const response = await authFetch(`${base}/api/v1/stt/jobs`, {
     method: "POST",
-    headers: getAuthHeaders({ "ngrok-skip-browser-warning": "true" }),
+    headers: { "ngrok-skip-browser-warning": "true" },
     body: form,
   });
   return parseResponse<SttJob>(response);
@@ -163,8 +165,8 @@ export async function createSttJob(
 
 export async function getSttJob(jobId: string): Promise<SttJob> {
   const base = getSttApiBase();
-  const response = await fetch(`${base}/api/v1/stt/jobs/${jobId}`, {
-    headers: getAuthHeaders({ "ngrok-skip-browser-warning": "true" }),
+  const response = await authFetch(`${base}/api/v1/stt/jobs/${jobId}`, {
+    headers: { "ngrok-skip-browser-warning": "true" },
   });
   return parseResponse<SttJob>(response);
 }

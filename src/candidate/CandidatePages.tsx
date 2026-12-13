@@ -43,6 +43,7 @@ import {
   getScoreMeta,
 } from "@/utils/dashboardMetrics";
 import { deduplicateJobSkills } from "@/utils/scoreMeta";
+import { getJobLevelLabel } from "@/utils/uiLabels";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -546,11 +547,13 @@ export function CandidateJobs() {
   }, [jobs]);
 
   const levelOptions = useMemo(() => {
-    const unique = new Map<string, string>();
+    const unique = new Map<string, { value: string; label: string }>();
     for (const j of jobs) {
       if (!j.level) continue;
       const key = j.level.toLowerCase();
-      if (!unique.has(key)) unique.set(key, j.level.toUpperCase());
+      if (!unique.has(key)) {
+        unique.set(key, { value: key, label: getJobLevelLabel(j.level) });
+      }
     }
     return Array.from(unique.values());
   }, [jobs]);
@@ -653,8 +656,8 @@ export function CandidateJobs() {
             <SelectContent>
               <SelectItem value="all">Tất cả cấp bậc</SelectItem>
               {levelOptions.map((lvl) => (
-                <SelectItem key={lvl} value={lvl}>
-                  {lvl}
+                <SelectItem key={lvl.value} value={lvl.value}>
+                  {lvl.label}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -855,9 +858,9 @@ export function CandidateCreateInterview() {
                 : "Vị trí tùy chỉnh"),
             company: customCompany.trim() || "Doanh nghiệp ngoài hệ thống",
             location: "Tùy chỉnh",
-            level: "Bên ngoài",
+            level: "Tùy chỉnh",
             accent: "#e11d48",
-            skills: ["Job tùy chỉnh", "JD ngoài hệ thống"],
+            skills: ["Vị trí tùy chỉnh", "Mô tả công việc tự tải lên"],
           }
         : null;
 
@@ -1273,7 +1276,7 @@ export function CandidateCreateInterview() {
                   Kho dữ liệu
                 </TabsTrigger>
                 <TabsTrigger value="upload" className="gap-1.5">
-                  Tải lên JD
+                  Tải lên mô tả công việc
                 </TabsTrigger>
               </TabsList>
             </Tabs>
@@ -1304,8 +1307,10 @@ export function CandidateCreateInterview() {
                         .map((x) => x[0])
                         .join("")
                         .toUpperCase();
-                      const cleanSkills = (job.skills || []).filter(
-                        (s) => s && s !== "Dữ liệu thực",
+                      const cleanSkills = deduplicateJobSkills(
+                        job.skills || [],
+                        job.location || "",
+                        job.level || "",
                       );
                       return (
                         <button
@@ -1397,7 +1402,7 @@ export function CandidateCreateInterview() {
                       <UploadCloud className="h-5 w-5" />
                     </div>
                     <h3 className="m-0 text-sm font-semibold text-zinc-950">
-                      Kéo & thả CV của bạn vào đây
+                      Kéo & thả tệp mô tả công việc vào đây
                     </h3>
                     <p className="m-0 mt-1 text-xs text-zinc-500">
                       hoặc{" "}
@@ -1419,14 +1424,14 @@ export function CandidateCreateInterview() {
                         {jdFile.name}
                       </div>
                       <div className="text-xs text-zinc-500">
-                        {(jdFile.size / 1024 / 1024).toFixed(2)} MB · File JD đã
-                        tiếp nhận
+                        {(jdFile.size / 1024 / 1024).toFixed(2)} MB · Tệp mô tả
+                        công việc đã tiếp nhận
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => setJdFile(null)}
-                      aria-label="Xóa tệp JD"
+                      aria-label="Xóa tệp mô tả công việc"
                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg border-0 bg-transparent text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-900 cursor-pointer"
                     >
                       <X className="h-4 w-4" />
@@ -1510,7 +1515,7 @@ export function CandidateCreateInterview() {
                     </div>
                   </div>
                   <Badge variant="success" className="rounded-full px-3 py-1">
-                    Theo cấu hình Job
+                    Theo cấu hình vị trí
                   </Badge>
                 </div>
               </div>

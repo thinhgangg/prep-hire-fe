@@ -3,6 +3,7 @@ import { MapPin } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { deduplicateJobSkills, getAvatarInitials } from "@/utils/scoreMeta";
+import { getJobLevelLabel } from "@/utils/uiLabels";
 
 export type SharedJobCardProps = {
   title: string;
@@ -79,9 +80,9 @@ export function JobCard({
             {cleanLevel && (
               <Badge
                 variant="outline"
-                className="whitespace-nowrap text-[11px] uppercase"
+                className="whitespace-nowrap text-[11px]"
               >
-                {cleanLevel}
+                {getJobLevelLabel(cleanLevel)}
               </Badge>
             )}
           </div>

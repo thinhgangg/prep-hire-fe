@@ -23,6 +23,7 @@ import {
   getVietnameseDateEyebrow,
   getVietnameseGreeting,
 } from "@/components/shared";
+import { getUserRoleLabel } from "@/utils/uiLabels";
 import { AdminTrafficHistogramCard } from "@/components/dashboard/AdminTrafficHistogramCard";
 import { QualityDonutCard } from "@/components/dashboard/QualityDonutCard";
 import { RecentSessionsCard } from "@/components/dashboard/RecentSessionsCard";
@@ -296,7 +297,7 @@ export function Dashboard({ go }: { go: (p: Page) => void }) {
   // Real CSV Export for Admin
   const handleExportCsv = () => {
     const headers = [
-      "Session ID",
+      "Mã phiên",
       "Ứng viên",
       "Vị trí",
       "Ngày tạo",
@@ -339,7 +340,7 @@ export function Dashboard({ go }: { go: (p: Page) => void }) {
     <AdminAppShell page="dashboard" go={go}>
       <PageHeader
         eyebrow={getVietnameseDateEyebrow()}
-        title={`${getVietnameseGreeting()}, ${user?.name || (user?.role === "HR" ? "Nhà tuyển dụng" : "Quản trị viên")}`}
+        title={`${getVietnameseGreeting()}, ${user?.name || getUserRoleLabel(user?.role)}`}
         description="Trung tâm điều hành tuyển dụng, theo dõi lưu lượng phỏng vấn và chất lượng ứng viên."
         action={
           <div className="flex items-center gap-2.5">
@@ -700,7 +701,7 @@ export function Dashboard({ go }: { go: (p: Page) => void }) {
                       <strong className="font-semibold text-zinc-700 tabular-nums">
                         {uploadedJdSummary.count} phiên
                       </strong>{" "}
-                      từ JD ứng viên tự tải lên
+                      từ mô tả công việc ứng viên tự tải lên
                     </span>
                     <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-zinc-500 transition-colors group-hover:text-emerald-600">
                       Xem <ChevronRight className="h-3.5 w-3.5" />

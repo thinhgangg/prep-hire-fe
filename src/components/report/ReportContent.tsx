@@ -51,18 +51,10 @@ import {
 } from "@/services/interviewApi";
 import { computeAiEvaluation, isAsrHallucination } from "@/utils/aiEvaluation";
 import { explainTurnEvaluation } from "@/utils/turnEvidenceExplainer";
+import { HR_DECISION_OPTIONS } from "@/utils/uiLabels";
 import { VideoReport } from "./VideoReport";
 
-const DECISION_OPTIONS: {
-  value: InterviewReview["decision"];
-  label: string;
-}[] = [
-  { value: "pending", label: "Chờ xem xét" },
-  { value: "shortlisted", label: "Đã đưa vào Shortlist" },
-  { value: "interview_next", label: "Mời phỏng vấn vòng tiếp" },
-  { value: "hired", label: "Đề xuất tuyển dụng" },
-  { value: "rejected", label: "Chưa phù hợp" },
-];
+const DECISION_OPTIONS = HR_DECISION_OPTIONS;
 
 export function ReportContent({
   sessionId,
@@ -176,11 +168,11 @@ export function ReportContent({
       setDecision(updated.decision);
       toast.success(
         updated.shortlisted
-          ? "Đã thêm ứng viên vào danh sách Shortlist."
-          : "Đã bỏ ứng viên khỏi danh sách Shortlist.",
+          ? "Đã đưa ứng viên vào danh sách rút gọn."
+          : "Đã bỏ ứng viên khỏi danh sách rút gọn.",
       );
     } catch (err: any) {
-      toast.error(err?.message || "Không thể cập nhật trạng thái shortlist.");
+      toast.error(err?.message || "Không thể cập nhật danh sách rút gọn.");
     } finally {
       setSavingReview(false);
     }
@@ -269,7 +261,7 @@ export function ReportContent({
                     shortlisted ? "fill-amber-500 text-amber-500" : undefined
                   }
                 />
-                {shortlisted ? "Đã trong Shortlist" : "Thêm vào shortlist"}
+                {shortlisted ? "Trong danh sách rút gọn" : "Đưa vào danh sách rút gọn"}
               </Button>
             )}
           </div>
@@ -367,7 +359,7 @@ function Overview({
     { axis: "Tư duy", score: evalData.competencies[1]?.score ?? 0 },
     { axis: "Dẫn chứng", score: evalData.competencies[2]?.score ?? 0 },
     { axis: "Giao tiếp", score: evalData.competencies[3]?.score ?? 0 },
-    { axis: "Phù hợp JD", score: evalData.competencies[4]?.score ?? 0 },
+    { axis: "Phù hợp vị trí", score: evalData.competencies[4]?.score ?? 0 },
   ];
 
   const scoreTone =
@@ -623,7 +615,7 @@ function Overview({
                 type="text"
                 value={overrideReason}
                 onChange={(e) => onOverrideReasonChange(e.target.value)}
-                placeholder="Ví dụ: Ứng viên trả lời đúng ý nhưng STT nhận diện nhầm thuật ngữ..."
+                placeholder="Ví dụ: Ứng viên trả lời đúng ý nhưng nhận diện giọng nói bị nhầm thuật ngữ..."
                 className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
               />
             </div>
@@ -633,7 +625,7 @@ function Overview({
             rows={3}
             value={hrNotes}
             onChange={(e) => onHrNotesChange(e.target.value)}
-            placeholder="Nhập nhận xét của HR/Interviewer về ứng viên, điểm cần hỏi sâu ở vòng sau..."
+            placeholder="Nhập nhận xét của nhà tuyển dụng về ứng viên, điểm cần hỏi sâu ở vòng sau..."
             className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 p-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:bg-white focus:outline-none"
           />
 
@@ -874,7 +866,7 @@ function QuestionReview({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary" className="text-xs font-semibold">
-              Câu {safeIdx + 1} · {d.stageCode.toUpperCase()}
+              Câu {safeIdx + 1} · {d.stageLabel}
             </Badge>
             <Badge variant="outline" className="text-xs text-zinc-600">
               {d.targetCompetencyLabel}

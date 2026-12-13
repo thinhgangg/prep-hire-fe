@@ -45,13 +45,9 @@ export class ErrorBoundary extends React.Component<
           </h1>
           <p className="m-0 mt-2 text-sm leading-relaxed text-zinc-500">
             Một thành phần giao diện gặp sự cố ngoài dự kiến. Dữ liệu phiên phỏng
-            vấn của bạn vẫn được lưu an toàn trên máy chủ.
+            vấn của bạn vẫn được lưu an toàn trên hệ thống. Vui lòng thử tải lại
+            hoặc quay về trang chính.
           </p>
-          {this.state.error?.message && (
-            <pre className="mt-4 max-h-28 overflow-auto rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-left text-xs text-red-700">
-              {this.state.error.message}
-            </pre>
-          )}
           <div className="mt-6 flex items-center justify-center gap-3">
             <Button variant="outline" onClick={this.handleReset}>
               <RotateCcw className="h-4 w-4" /> Thử lại

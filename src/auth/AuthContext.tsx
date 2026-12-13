@@ -4,10 +4,15 @@ import {
   AUTH_ROLE_KEY,
   AUTH_TOKEN_KEY,
   AUTH_USER_KEY,
+  TOKEN_REFRESHED_EVENT,
   UNAUTHORIZED_EVENT,
   clearAllUserScopedCaches,
   getAuthToken,
+  getRefreshToken,
+  notifyTokenRefreshed,
+  setAuthTokens,
 } from "../services/authStorage";
+import { authFetch } from "../services/authFetch";
 import { invalidateSessionsCache } from "../services/interviewApi";
 import { invalidateJobOptionsCache } from "../services/jobApi";
 
@@ -64,7 +69,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(loadInitialUser);
   const [authLoading, setAuthLoading] = useState<boolean>(() => {
     const token = getAuthToken();
-    return Boolean(token && !token.startsWith("mock-token-") && !loadInitialUser());
+    const refreshToken = getRefreshToken();
+    if (token && token.startsWith("mock-token-")) return false;
+    return Boolean((token || refreshToken) && !loadInitialUser());
   });
 
   const saveUser = useCallback((u: AuthUser | null) => {
@@ -92,44 +99,69 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    const refreshToken = getRefreshToken();
+    void fetch(`${API_BASE}/api/v1/auth/logout`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(refreshToken ? { refresh_token: refreshToken } : {}),
+    }).catch(() => {});
     saveUser(null);
   }, [saveUser]);
 
-  // Listen for global 401 unauthorized events from any API client
+  // Listen for global 401 unauthorized and silent token-refresh events from any API client
   useEffect(() => {
     const onUnauthorized = () => {
       saveUser(null);
     };
+    const onTokenRefreshed = (ev: Event) => {
+      const nextToken = (ev as CustomEvent<{ accessToken?: string }>).detail
+        ?.accessToken;
+      if (!nextToken) return;
+      setUser((prev) => {
+        if (!prev) return prev;
+        const updated = { ...prev, token: nextToken };
+        try {
+          sessionStorage.setItem(AUTH_USER_KEY, JSON.stringify(updated));
+          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(updated));
+        } catch {}
+        return updated;
+      });
+    };
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
-    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    window.addEventListener(TOKEN_REFRESHED_EVENT, onTokenRefreshed);
+    return () => {
+      window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+      window.removeEventListener(TOKEN_REFRESHED_EVENT, onTokenRefreshed);
+    };
   }, [saveUser]);
 
-  // Verify stored JWT on app mount (reads both sessionStorage and localStorage)
+  // Verify stored JWT on app mount (auto-refreshes transparently if access token expired)
   useEffect(() => {
     const token = getAuthToken();
-    if (!token) {
+    const refreshToken = getRefreshToken();
+    if (!token && !refreshToken) {
       setAuthLoading(false);
       return;
     }
-    if (token.startsWith("mock-token-")) {
+    if (token && token.startsWith("mock-token-")) {
       saveUser(null);
       setAuthLoading(false);
       return;
     }
 
     let cancelled = false;
-    fetch(`${API_BASE}/api/v1/auth/me`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
+    authFetch(`${API_BASE}/api/v1/auth/me`)
       .then(async (res) => {
         if (cancelled) return;
-        if (res.status === 401) {
+        if (res.status === 401 || res.status === 403) {
           saveUser(null);
           return;
         }
         if (!res.ok) return;
         const data = await res.json();
         if (cancelled || !data) return;
+        const activeToken = getAuthToken() || token || undefined;
         const verifiedUser: AuthUser = {
           id: data.id,
           user_id_num: data.user_id_num,
@@ -137,7 +169,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           name: data.name,
           email: data.email,
           role: data.role as UserRole,
-          token,
+          token: activeToken,
           avatar: data.avatar,
           phone: data.phone,
           current_role: data.current_role,
@@ -164,6 +196,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const trimmedUser = username.trim();
     const res = await fetch(`${API_BASE}/api/v1/auth/login`, {
       method: "POST",
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: trimmedUser, password }),
     });
@@ -182,6 +215,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearAllUserScopedCaches();
     invalidateSessionsCache();
     invalidateJobOptionsCache();
+    setAuthTokens(data.access_token, data.refresh_token);
 
     const authUser: AuthUser = {
       id: data.user.id,
@@ -208,6 +242,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const trimmedEmail = email.trim();
     const res = await fetch(`${API_BASE}/api/v1/auth/register`, {
       method: "POST",
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         email: trimmedEmail,
@@ -229,6 +264,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearAllUserScopedCaches();
     invalidateSessionsCache();
     invalidateJobOptionsCache();
+    setAuthTokens(data.access_token, data.refresh_token);
 
     const authUser: AuthUser = {
       id: data.user.id,
@@ -254,17 +290,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     location?: string;
     email?: string;
   }): Promise<AuthUser> => {
-    const token = user?.token || getAuthToken();
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
-
-    const res = await fetch(`${API_BASE}/api/v1/auth/profile`, {
+    const res = await authFetch(`${API_BASE}/api/v1/auth/profile`, {
       method: "PUT",
-      headers,
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
     });
 
@@ -283,6 +311,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     const updatedUser = await res.json();
+    const activeToken = getAuthToken() || user?.token || undefined;
     const authUser: AuthUser = {
       id: updatedUser.id,
       user_id_num: updatedUser.user_id_num,
@@ -290,7 +319,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       name: updatedUser.name,
       email: updatedUser.email,
       role: updatedUser.role as UserRole,
-      token: token || undefined,
+      token: activeToken,
       avatar: updatedUser.avatar,
       phone: updatedUser.phone,
       current_role: updatedUser.current_role,
@@ -304,13 +333,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     currentPassword: string,
     newPassword: string,
   ): Promise<void> => {
-    const token = user?.token || getAuthToken();
-    const res = await fetch(`${API_BASE}/api/v1/auth/change-password`, {
+    const res = await authFetch(`${API_BASE}/api/v1/auth/change-password`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         current_password: currentPassword,
         new_password: newPassword,
@@ -330,6 +356,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch {}
       throw new Error(errDetail);
     }
+
+    try {
+      const body = await res.json();
+      if (body?.access_token) {
+        setAuthTokens(body.access_token, body.refresh_token);
+        notifyTokenRefreshed(body.access_token);
+      }
+    } catch {}
   };
 
   return (

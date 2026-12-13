@@ -1,4 +1,6 @@
-import { getAuthHeaders, notifyUnauthorized } from "./authStorage";
+import { authFetch } from "./authFetch";
+import { notifyUnauthorized } from "./authStorage";
+import { formatFriendlyHttpError } from "../utils/uiLabels";
 
 const AI_API_BASE = (
   import.meta.env.VITE_API_BASE_URL ||
@@ -63,12 +65,16 @@ export type InterviewReview = {
 };
 
 export type PersistedGazeEvent = {
+  event_id?: string | null;
   timestamp: string;
   direction: string;
   duration: number;
   behavior?: string | null;
   penalty?: number | null;
   snapshot?: string | null;
+  clip_path?: string | null;
+  clip_duration_sec?: number | null;
+  thumbnail_path?: string | null;
   question_index?: number | null;
   question_text?: string | null;
 };
@@ -260,14 +266,14 @@ async function parseResponse<T>(response: Response): Promise<T> {
     notifyUnauthorized();
   }
   if (response.ok) return response.json() as Promise<T>;
-  let message = `HTTP ${response.status}`;
+  let detail: string | null = null;
   try {
     const body = await response.json();
-    message = typeof body.detail === "string" ? body.detail : message;
+    detail = typeof body.detail === "string" ? body.detail : null;
   } catch {
-    // Keep HTTP status if not JSON.
+    // Fallback to friendly message below.
   }
-  throw new Error(message);
+  throw new Error(formatFriendlyHttpError(response.status, detail));
 }
 
 export async function createSessionWithUpload(params: {
@@ -303,9 +309,8 @@ export async function createSessionWithUpload(params: {
     if (cleanNum) form.append("user_id", cleanNum);
   }
 
-  const res = await fetch(`${AI_API_BASE}/api/v1/interview/sessions/upload`, {
+  const res = await authFetch(`${AI_API_BASE}/api/v1/interview/sessions/upload`, {
     method: "POST",
-    headers: getAuthHeaders(),
     body: form,
   });
   const session = await parseResponse<InterviewSession>(res);
@@ -318,9 +323,9 @@ export async function createCustomSession(
   jdText: string,
   maxQuestions: number = 5,
 ): Promise<InterviewSession> {
-  const res = await fetch(`${AI_API_BASE}/api/v1/interview/sessions`, {
+  const res = await authFetch(`${AI_API_BASE}/api/v1/interview/sessions`, {
     method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       cv_text: cvText.length >= 30 ? cvText : cvText + " ".repeat(35),
       jd_text: jdText.length >= 30 ? jdText : jdText + " ".repeat(35),
@@ -335,11 +340,11 @@ export async function createCustomSession(
 }
 
 export async function getEvidenceSummary(sessionId: string): Promise<any> {
-  const res = await fetch(
+  const res = await authFetch(
     `${AI_API_BASE}/api/v1/interview/sessions/${sessionId}/evidence-summary`,
     {
       method: "POST",
-      headers: getAuthHeaders({ "Content-Type": "application/json" }),
+      headers: { "Content-Type": "application/json" },
     },
   );
   return parseResponse<any>(res);
@@ -358,11 +363,10 @@ export async function createInterviewSession(
   form.append("allow_external_ai", "true");
   form.append("research_consent", "false");
 
-  const response = await fetch(
+  const response = await authFetch(
     `${AI_API_BASE}/api/v1/interview/sessions/files`,
     {
       method: "POST",
-      headers: getAuthHeaders(),
       body: form,
     },
   );
@@ -374,9 +378,9 @@ export async function createInterviewSessionFromText(
   jdText: string,
   maxQuestions = 8,
 ): Promise<InterviewSession> {
-  const response = await fetch(`${AI_API_BASE}/api/v1/interview/sessions`, {
+  const response = await authFetch(`${AI_API_BASE}/api/v1/interview/sessions`, {
     method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       cv_text: cvText,
       jd_text: jdText,
@@ -399,9 +403,8 @@ export async function analyzeCv(
   form.append("timeframe_weeks", "0");
   form.append("max_skills_per_phase", "4");
 
-  const response = await fetch(`${AI_API_BASE}/api/v1/cv/scan-upload`, {
+  const response = await authFetch(`${AI_API_BASE}/api/v1/cv/scan-upload`, {
     method: "POST",
-    headers: getAuthHeaders(),
     body: form,
   });
   return parseResponse<CvAnalysis>(response);
@@ -412,11 +415,11 @@ export async function submitInterviewAnswer(
   answer: string | null,
   turnIndex: number,
 ): Promise<InterviewSession> {
-  const response = await fetch(
+  const response = await authFetch(
     `${AI_API_BASE}/api/v1/interview/sessions/${sessionId}/answers`,
     {
       method: "POST",
-      headers: getAuthHeaders({ "Content-Type": "application/json" }),
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ answer, turn_index: turnIndex }),
     },
   );
@@ -426,11 +429,10 @@ export async function submitInterviewAnswer(
 }
 
 export async function deleteInterviewSession(sessionId: string): Promise<void> {
-  const response = await fetch(
+  const response = await authFetch(
     `${AI_API_BASE}/api/v1/interview/sessions/${sessionId}`,
     {
       method: "DELETE",
-      headers: getAuthHeaders(),
     },
   );
   await parseResponse<{ status: string; session_id: string }>(response);
@@ -454,11 +456,11 @@ export async function saveSessionGazeReport(
   sessionId: string,
   payload: Omit<PersistedGazeReport, "report_id" | "session_id" | "created_at" | "updated_at">,
 ): Promise<PersistedGazeReport> {
-  const res = await fetch(
+  const res = await authFetch(
     `${AI_API_BASE}/api/v1/interview/sessions/${sessionId}/gaze`,
     {
       method: "PUT",
-      headers: getAuthHeaders({ "Content-Type": "application/json" }),
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     },
   );
@@ -470,9 +472,8 @@ export async function getSessionGazeReport(
 ): Promise<PersistedGazeReport | null> {
   if (!sessionId || sessionId === "latest") return null;
   try {
-    const res = await fetch(
+    const res = await authFetch(
       `${AI_API_BASE}/api/v1/interview/sessions/${sessionId}/gaze`,
-      { headers: getAuthHeaders() },
     );
     if (res.status === 401) {
       notifyUnauthorized();
@@ -495,11 +496,11 @@ export async function updateSessionReview(
     override_reason?: string | null;
   },
 ): Promise<InterviewReview> {
-  const res = await fetch(
+  const res = await authFetch(
     `${AI_API_BASE}/api/v1/interview/sessions/${sessionId}/review`,
     {
       method: "PUT",
-      headers: getAuthHeaders({ "Content-Type": "application/json" }),
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     },
   );
@@ -513,9 +514,8 @@ export async function getSessionReview(
 ): Promise<InterviewReview | null> {
   if (!sessionId || sessionId === "latest") return null;
   try {
-    const res = await fetch(
+    const res = await authFetch(
       `${AI_API_BASE}/api/v1/interview/sessions/${sessionId}/review`,
-      { headers: getAuthHeaders() },
     );
     if (res.status === 401) {
       notifyUnauthorized();
@@ -623,9 +623,8 @@ export async function getInterviewSessionById(
 ): Promise<InterviewSession | null> {
   if (!sessionId || sessionId === "latest") return null;
   try {
-    const res = await fetch(
+    const res = await authFetch(
       `${AI_API_BASE}/api/v1/interview/sessions/${sessionId}`,
-      { headers: getAuthHeaders() },
     );
     if (res.status === 401) {
       notifyUnauthorized();
@@ -658,9 +657,8 @@ export async function getUserSessions(
 
   const promise = (async () => {
     try {
-      const res = await fetch(
+      const res = await authFetch(
         `${AI_API_BASE}/api/v1/interview/users/${cleanId}/sessions`,
-        { headers: getAuthHeaders() },
       );
       if (res.status === 401) {
         notifyUnauthorized();
@@ -701,9 +699,8 @@ export async function getAllSessions(
 
   inFlightAllSessions = (async () => {
     try {
-      const res = await fetch(
+      const res = await authFetch(
         `${AI_API_BASE}/api/v1/interview/sessions?limit=${limit}`,
-        { headers: getAuthHeaders() },
       );
       if (res.status === 401) {
         notifyUnauthorized();

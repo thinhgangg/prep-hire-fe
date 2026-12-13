@@ -25,6 +25,7 @@ import {
 } from "@/components/shared";
 import { useAuth } from "@/auth/AuthContext";
 import type { UserRole } from "@/auth/types";
+import { USER_ROLE_LABELS, getUserRoleLabel } from "@/utils/uiLabels";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { toast } from "@/components/ui/toast";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -92,9 +93,9 @@ const ROLE_ORDER: Record<UserRole, number> = {
 };
 
 const ROLE_LABEL: Record<UserRole, string> = {
-  CANDIDATE: "Ứng viên",
-  HR: "Nhà tuyển dụng",
-  ADMIN: "Quản trị viên",
+  CANDIDATE: USER_ROLE_LABELS.CANDIDATE,
+  HR: USER_ROLE_LABELS.HR,
+  ADMIN: USER_ROLE_LABELS.ADMIN,
 };
 
 export function AccountsPage({ go }: Props) {
@@ -999,11 +1000,11 @@ export function AccountsPage({ go }: Props) {
                     {copiedPw ? (
                       <>
                         <Check className="h-3.5 w-3.5 text-emerald-600" /> Đã
-                        copy
+                        sao chép
                       </>
                     ) : (
                       <>
-                        <Copy className="h-3.5 w-3.5" /> Copy
+                        <Copy className="h-3.5 w-3.5" /> Sao chép
                       </>
                     )}
                   </Button>
@@ -1049,8 +1050,7 @@ export function AccountsPage({ go }: Props) {
                 {deleteTarget.name}
               </div>
               <div className="mt-0.5 text-xs text-zinc-500">
-                {deleteTarget.email} ·{" "}
-                {ROLE_LABEL[deleteTarget.role] || deleteTarget.role}
+                {deleteTarget.email} · {getUserRoleLabel(deleteTarget.role)}
               </div>
             </div>
           )}
@@ -1102,7 +1102,7 @@ export function AccountsPage({ go }: Props) {
               </div>
               <div className="mt-0.5 text-xs text-zinc-500">
                 {statusTarget.user.email} ·{" "}
-                {ROLE_LABEL[statusTarget.user.role] || statusTarget.user.role}
+                {getUserRoleLabel(statusTarget.user.role)}
               </div>
             </div>
           )}
@@ -1160,8 +1160,7 @@ export function AccountsPage({ go }: Props) {
               </div>
               <div className="mt-0.5 text-xs text-zinc-500">
                 {roleConfirmTarget.user.email} · Hiện tại:{" "}
-                {ROLE_LABEL[roleConfirmTarget.user.role] ||
-                  roleConfirmTarget.user.role}
+                {getUserRoleLabel(roleConfirmTarget.user.role)}
               </div>
             </div>
           )}

@@ -235,10 +235,10 @@ export function buildUserScoreProgressData(
 
 const SHORT_SKILL_LABELS: Record<string, string> = {
   "Kiến thức chuyên môn": "Chuyên môn",
-  "Kỹ năng giải quyết vấn đề": "Giải quyết VĐ",
+  "Kỹ năng giải quyết vấn đề": "Giải quyết vấn đề",
   "Kinh nghiệm thực chiến": "Kinh nghiệm",
   "Kỹ năng giao tiếp": "Giao tiếp",
-  "Độ phù hợp công việc": "Phù hợp JD",
+  "Độ phù hợp công việc": "Phù hợp vị trí",
 };
 
 export function buildSkillRadarData(

@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "./StatusBadge";
 import { fetchJobDetail, type JobDetail } from "@/services/jobApi";
 import { deduplicateJobSkills, getAvatarInitials } from "@/utils/scoreMeta";
+import { getEmploymentTypeLabel, getJobLevelLabel } from "@/utils/uiLabels";
 
 export type JobDrawerSummary = {
   id: number;
@@ -138,7 +139,8 @@ export function JobDetailDrawer({
     ""
   ).trim();
   const statusVal = (detail?.status || job.status || "active").toLowerCase();
-  const isClosed = statusVal === "closed";
+  const statusBadgeKey =
+    statusVal === "closed" ? "closed" : statusVal === "draft" ? "draft" : "open";
 
   const salaryLabel = formatSalary(
     detail?.salary_min,
@@ -181,13 +183,13 @@ export function JobDetailDrawer({
         {/* Sticky Top Bar */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-100 px-6 py-3.5">
           <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={isClosed ? "closed" : "open"} />
+            <StatusBadge status={statusBadgeKey} />
             {level && (
               <Badge
                 variant="outline"
-                className="whitespace-nowrap rounded-full text-[11px] uppercase"
+                className="whitespace-nowrap rounded-full text-[11px]"
               >
-                {level}
+                {getJobLevelLabel(level)}
               </Badge>
             )}
             {employmentType && (
@@ -195,7 +197,7 @@ export function JobDetailDrawer({
                 variant="secondary"
                 className="whitespace-nowrap rounded-full text-[11px]"
               >
-                {employmentType}
+                {getEmploymentTypeLabel(employmentType)}
               </Badge>
             )}
           </div>
@@ -297,7 +299,7 @@ export function JobDetailDrawer({
                 <section>
                   <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold uppercase tracking-wide text-zinc-900">
                     <FileText className="h-4 w-4 text-emerald-600" />
-                    Mô tả công việc (JD)
+                    Mô tả công việc
                   </div>
                   <div className="whitespace-pre-line text-[13.5px] leading-relaxed text-zinc-700">
                     {mainDesc}

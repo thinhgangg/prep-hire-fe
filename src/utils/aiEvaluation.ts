@@ -243,15 +243,15 @@ const OVERALL_WEIGHTS: Record<string, number> = {
 
 const IMPROVEMENT_ADVICE_BY_KEY: Record<string, string> = {
   technical_knowledge:
-    "Củng cố kiến thức nền tảng chuyên sâu và giải thích rõ cơ chế hoạt động bên dưới công cụ/framework sử dụng.",
+    "Củng cố kiến thức nền tảng chuyên sâu và giải thích rõ cơ chế hoạt động bên dưới công cụ, công nghệ sử dụng.",
   problem_solving:
-    "Trình bày rõ ràng hơn cách phân tích trade-off, xử lý edge cases và từng bước tiếp cận bài toán.",
+    "Trình bày rõ ràng hơn cách phân tích đánh đổi giữa các phương án, xử lý tình huống biên và từng bước tiếp cận bài toán.",
   experience_evidence:
-    "Bổ sung ví dụ triển khai dự án thực tế kèm chỉ số định lượng (metrics, hiệu năng, kết quả đạt được).",
+    "Bổ sung ví dụ triển khai dự án thực tế kèm chỉ số định lượng (hiệu năng, tỷ lệ cải thiện, kết quả đạt được).",
   communication:
     "Cấu trúc câu trả lời gọn gàng hơn theo mô hình STAR (Tình huống – Nhiệm vụ – Hành động – Kết quả).",
   role_relevance:
-    "Liên kết chặt chẽ hơn giữa kinh nghiệm cá nhân trong CV với các yêu cầu trọng tâm của JD.",
+    "Liên kết chặt chẽ hơn giữa kinh nghiệm cá nhân trong hồ sơ với các yêu cầu trọng tâm của vị trí tuyển dụng.",
 };
 
 const STRENGTH_SUMMARY_BY_KEY: Record<string, string> = {
@@ -259,7 +259,7 @@ const STRENGTH_SUMMARY_BY_KEY: Record<string, string> = {
   problem_solving: "Tư duy phân tích và giải quyết vấn đề mạch lạc",
   experience_evidence: "Dẫn chứng kinh nghiệm dự án thực tế thuyết phục",
   communication: "Khả năng diễn đạt rõ ràng, có cấu trúc và đúng trọng tâm",
-  role_relevance: "Mức độ phù hợp cao và nhất quán với yêu cầu vị trí (JD)",
+  role_relevance: "Mức độ phù hợp cao và nhất quán với yêu cầu vị trí tuyển dụng",
 };
 
 const EVASION_PHRASES: RegExp[] = [
@@ -522,7 +522,7 @@ export function computeAiEvaluation(
             ? "Khá"
             : "Chưa đạt"
         : "Không đạt (0đ)",
-      desc: "Chất lượng lập luận, phân tích trade-off và tối ưu giải pháp.",
+      desc: "Chất lượng lập luận, phân tích ưu nhược điểm và tối ưu giải pháp.",
     },
     {
       key: "experience_evidence",
@@ -556,7 +556,7 @@ export function computeAiEvaluation(
       score: toScore(compValues.role_relevance),
       level: hasValidAnswers
         ? compValues.role_relevance >= 4.0
-          ? "Phù hợp cao với JD"
+          ? "Phù hợp cao với vị trí"
           : compValues.role_relevance >= 2.5
             ? "Phù hợp"
             : "Chưa phù hợp"
@@ -595,7 +595,7 @@ export function computeAiEvaluation(
     : totalPenalized > 0 && overallScore < 65
       ? `Điểm tổng kết bị trừ đáng kể do có ${totalPenalized}/${totalExpected} câu hỏi không trả lời hoặc bỏ qua.`
       : overallScore >= 75
-        ? "Đạt tiêu chuẩn xuất sắc - Đề xuất tiến hành phỏng vấn trực tiếp với Tech Lead / Hiring Manager."
+        ? "Đạt tiêu chuẩn xuất sắc - Đề xuất tiến hành phỏng vấn trực tiếp với trưởng nhóm kỹ thuật hoặc quản lý tuyển dụng."
         : overallScore >= 60
           ? "Đạt yêu cầu cơ bản - Cần đào sâu thêm về một số kỹ năng thực tế chuyên sâu."
           : "Chưa đạt tiêu chuẩn yêu cầu - Cần trau dồi thêm kiến thức nền tảng và kinh nghiệm thực chiến.";
@@ -641,7 +641,7 @@ export function computeAiEvaluation(
       });
     if (improvements.length === 0) {
       improvements.push(
-        "Duy trì phong độ tốt và tiếp tục rèn luyện các bài toán quy mô hệ thống lớn (System Design) ở vòng tiếp theo.",
+        "Duy trì phong độ tốt và tiếp tục rèn luyện các bài toán thiết kế kiến trúc hệ thống quy mô lớn ở vòng tiếp theo.",
       );
     }
   }

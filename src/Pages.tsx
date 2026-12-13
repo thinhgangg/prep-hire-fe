@@ -28,6 +28,7 @@ import { fetchRealJobs, getCachedRealJobs, DbJob } from "./services/jobApi";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   ArrowDownToLine,
   ArrowLeft,
   ArrowRight,
@@ -150,14 +151,22 @@ import {
 } from "./services/gazeTracker";
 import { sessionVideoRecorder } from "./services/sessionVideoRecorder";
 import {
-  setLocalSessionVideoPreview,
-  uploadSessionEvidenceVideo,
+  setLocalViolationClipPreview,
+  uploadViolationClip,
 } from "./services/evidenceApi";
 import {
   speakQuestion,
   stopQuestionSpeech,
   waitForQuestionSpeechSilence,
 } from "./services/ttsApi";
+import {
+  getCompetencyLabel,
+  getCvBreakdownLabel,
+  getGazeDirectionLabel,
+  getInterviewStageLabel,
+  getJobLevelLabel,
+  getUserRoleLabel,
+} from "./utils/uiLabels";
 
 type Props = { go: (page: Page) => void; page?: Page };
 
@@ -820,9 +829,7 @@ export function SettingsPage({ go }: Props) {
   const { user } = useAuth();
   return (
     <Shell page="settings" go={go}>
-      <SettingsFormContent
-        roleLabel={user?.role === "HR" ? "Nhà tuyển dụng" : "Quản trị viên"}
-      />
+      <SettingsFormContent roleLabel={getUserRoleLabel(user?.role)} />
     </Shell>
   );
 }
@@ -840,16 +847,6 @@ function CvAnalysisPanel({ analysis }: { analysis: CvAnalysis }) {
     match = analysis.job_match,
     gap = analysis.gap_analysis,
     review = analysis.ai_review;
-  const breakdownLabels: Record<string, string> = {
-    skillMatch: "Kỹ năng",
-    experienceMatch: "Kinh nghiệm",
-    levelMatch: "Cấp độ",
-    salaryMatch: "Lương",
-    locationMatch: "Địa điểm",
-    keywordMatch: "Từ khóa",
-    titleMatch: "Chức danh",
-    atsReadability: "Khả năng đọc ATS",
-  };
   return (
     <section className="cv-analysis-result">
       <div className="cv-result-heading">
@@ -875,7 +872,7 @@ function CvAnalysisPanel({ analysis }: { analysis: CvAnalysis }) {
           <dl>
             <div>
               <dt>Cấp độ</dt>
-              <dd>{profile.cv_level}</dd>
+              <dd>{getJobLevelLabel(profile.cv_level)}</dd>
             </div>
             <div>
               <dt>Kinh nghiệm</dt>
@@ -907,7 +904,7 @@ function CvAnalysisPanel({ analysis }: { analysis: CvAnalysis }) {
               .map(([key, value]) => (
                 <div key={key}>
                   <span>
-                    {breakdownLabels[key] || key}
+                    {getCvBreakdownLabel(key)}
                     <b>{value}%</b>
                   </span>
                   <i>
@@ -986,10 +983,10 @@ function CvAnalysisPanel({ analysis }: { analysis: CvAnalysis }) {
       {analysis.roadmap.phases.length > 0 && (
         <div className="cv-roadmap">
           <div>
-            <h3>Roadmap đề xuất</h3>
+            <h3>Lộ trình phát triển đề xuất</h3>
             <span>
               {analysis.roadmap.total_weeks} tuần ·{" "}
-              {analysis.roadmap.difficulty_level}
+              {getJobLevelLabel(analysis.roadmap.difficulty_level)}
             </span>
           </div>
           <div>
@@ -1024,9 +1021,9 @@ export function AnalysisPage({ go }: Props) {
   return (
     <Shell page="analysis" go={go}>
       <PageHeader
-        eyebrow={`PHỎNG VẤN #${session?.session_id.slice(0, 8).toUpperCase() || "CHƯA TẠO"}`}
+        eyebrow="PHIÊN PHỎNG VẤN AI"
         title="Đang chuẩn bị buổi phỏng vấn"
-        description="Hệ thống đang đối chiếu CV với yêu cầu vị trí tuyển dụng."
+        description="Hệ thống đang đối chiếu hồ sơ ứng viên với yêu cầu vị trí tuyển dụng."
         backButton={{ onClick: () => go("start"), label: "Quay lại" }}
         showNotifications={false}
         action={
@@ -1061,8 +1058,8 @@ export function AnalysisPage({ go }: Props) {
           </span>
           <div className="analysis-steps">
             {[
-              "Phân tích CV và kinh nghiệm",
-              "Đối chiếu Job Description",
+              "Phân tích hồ sơ và kinh nghiệm",
+              "Đối chiếu mô tả công việc",
               "Xác định kỹ năng cần đánh giá",
               "Tạo câu hỏi phỏng vấn",
             ].map((x, i) => {
@@ -1108,20 +1105,25 @@ export function AnalysisPage({ go }: Props) {
             <span>AI</span>
             <div>
               <b>Phỏng vấn thích ứng</b>
-              <small>{session?.current_stage || "Đang chuẩn bị"}</small>
+              <small>
+                {getInterviewStageLabel(
+                  session?.current_stage,
+                  "Đang chuẩn bị",
+                )}
+              </small>
             </div>
           </div>
           <dl>
             <div>
               <dt>Ngôn ngữ</dt>
-              <dd>{session?.language === "vi" ? "Tiếng Việt" : "English"}</dd>
+              <dd>{session?.language === "vi" ? "Tiếng Việt" : "Tiếng Anh"}</dd>
             </div>
             <div>
               <dt>Nguồn câu hỏi</dt>
               <dd>
-                <span>CV</span>
-                <span>JD</span>
-                <span>AI Ranker</span>
+                <span>Hồ sơ ứng viên</span>
+                <span>Yêu cầu vị trí</span>
+                <span>Phỏng vấn thích ứng AI</span>
               </dd>
             </div>
             <div>
@@ -1617,8 +1619,7 @@ export function DeviceCheckPage({ go }: Props) {
                         key={d.deviceId || `cam-${idx}`}
                         value={d.deviceId || `__cam_${idx}`}
                       >
-                        {d.label ||
-                          `Camera (${(d.deviceId || String(idx)).slice(0, 6)}...)`}
+                        {d.label || `Camera ${idx + 1}`}
                       </SelectItem>
                     ))
                   ) : (
@@ -1650,8 +1651,7 @@ export function DeviceCheckPage({ go }: Props) {
                         key={d.deviceId || `mic-${idx}`}
                         value={d.deviceId || `__mic_${idx}`}
                       >
-                        {d.label ||
-                          `Microphone (${(d.deviceId || String(idx)).slice(0, 6)}...)`}
+                        {d.label || `Micro ${idx + 1}`}
                       </SelectItem>
                     ))
                   ) : (
@@ -1877,12 +1877,15 @@ export function InterviewRoom({ go }: Props) {
 
   const cleanupMedia = () => {
     try {
+      clientGazeTracker.onViolationStart = undefined;
+      clientGazeTracker.onViolationEnd = undefined;
       clientGazeTracker.setContext({ sessionId });
       const res = clientGazeTracker.stop();
       if (sessionId) {
         localStorage.setItem(`gaze_result_${sessionId}`, JSON.stringify(res));
       }
     } catch {}
+    sessionVideoRecorder.onClipReady = undefined;
     if (sessionVideoRecorder.active) {
       try {
         sessionVideoRecorder.abort();
@@ -1921,24 +1924,72 @@ export function InterviewRoom({ go }: Props) {
       return;
     }
     hasFinalizedEvidenceRef.current = true;
-    setInRoomStatus("Đang đóng gói và lưu video lên máy chủ...");
     try {
-      const recorded = await sessionVideoRecorder.stopAndFinalize();
-      if (recorded && recorded.blob.size > 0) {
-        setLocalSessionVideoPreview(
-          sessionId,
-          recorded.blob,
-          recorded.durationSec,
+      clientGazeTracker.flushActiveEpisode();
+    } catch {}
+    if (sessionVideoRecorder.capturedClipCount > 0) {
+      setInRoomStatus("Đang hoàn tất lưu clip bằng chứng vi phạm...");
+    }
+    try {
+      await sessionVideoRecorder.stopAndFinalize();
+    } catch (uploadErr) {
+      console.warn("Could not finalize violation evidence clips:", uploadErr);
+    }
+  };
+
+  const wireViolationClipRecorder = (
+    activeSessionId: string,
+    videoEl: HTMLVideoElement | null,
+    stream: MediaStream | null,
+  ) => {
+    if (!gazeEnabled || !activeSessionId) return;
+
+    sessionVideoRecorder.onClipReady = async (clip) => {
+      setLocalViolationClipPreview(
+        clip.sessionId,
+        clip.clipId,
+        clip.blob,
+        clip.thumbnailBlob,
+        clip.durationSec,
+      );
+      try {
+        const uploaded = await uploadViolationClip(
+          clip.sessionId,
+          clip.clipId,
+          clip.blob,
+          clip.durationSec,
+          clip.thumbnailBlob,
         );
-        await uploadSessionEvidenceVideo(
-          sessionId,
-          recorded.blob,
-          recorded.durationSec,
+        clientGazeTracker.attachClipMetadata(clip.clipId, {
+          clipPath: uploaded.clip_path,
+          clipDurationSec: uploaded.duration_sec ?? clip.durationSec,
+          thumbnailPath: uploaded.thumbnail_path ?? undefined,
+        });
+        setLocalViolationClipPreview(
+          clip.sessionId,
+          clip.clipId,
+          clip.blob,
+          clip.thumbnailBlob,
+          uploaded.duration_sec ?? clip.durationSec,
+          uploaded.clip_path,
+          uploaded.thumbnail_path ?? null,
+        );
+      } catch (uploadErr) {
+        console.warn(
+          `Background violation clip upload failed (${clip.clipId}):`,
+          uploadErr,
         );
       }
-    } catch (uploadErr) {
-      console.warn("Could not upload full session evidence video:", uploadErr);
-    }
+    };
+
+    clientGazeTracker.onViolationStart = (info) =>
+      sessionVideoRecorder.notifyViolationStart(info.eventId, {
+        thresholdSec: info.thresholdSec,
+      });
+    clientGazeTracker.onViolationEnd = (info) =>
+      sessionVideoRecorder.notifyViolationEnd(info.eventId);
+
+    sessionVideoRecorder.start(activeSessionId, videoEl, stream);
   };
 
   const initialCamPref =
@@ -2150,16 +2201,7 @@ export function InterviewRoom({ go }: Props) {
         setGazeStatus("Đang đọc câu hỏi • Bình thường");
         setGazeType("normal");
       } else if (state.status === "LOOKING_AWAY") {
-        const dirMap: Record<string, string> = {
-          "NHIN TRAI": "trái",
-          "NHIN PHAI": "phải",
-          "NHIN LEN": "lên trên",
-          "NHIN XUONG": "xuống dưới",
-        };
-        const dirText = state.direction
-          ? dirMap[state.direction] || state.direction
-          : "lệch hướng";
-        setGazeStatus(`Đang nhìn lệch (${dirText})`);
+        setGazeStatus(getGazeDirectionLabel(state.direction));
         setGazeType("warning");
       } else if (state.status === "SECOND_PERSON") {
         setGazeStatus("Cảnh báo: Phát hiện người thứ hai trong khung hình");
@@ -2206,7 +2248,7 @@ export function InterviewRoom({ go }: Props) {
             setMic(true);
           }
           if (sessionId) {
-            sessionVideoRecorder.start(sessionId, null, audioStream);
+            wireViolationClipRecorder(sessionId, null, audioStream);
           }
           return;
         }
@@ -2251,6 +2293,9 @@ export function InterviewRoom({ go }: Props) {
         }
 
         if (gazeEnabled) {
+          if (sessionId && isMountedRef.current) {
+            wireViolationClipRecorder(sessionId, videoRef.current, stream);
+          }
           try {
             await clientGazeTracker.initialize();
             if (videoRef.current && isMountedRef.current) {
@@ -2261,10 +2306,7 @@ export function InterviewRoom({ go }: Props) {
             setGazeStatus("Theo dõi hướng nhìn sẵn sàng");
           }
         } else {
-          setGazeStatus("Giám sát hướng nhìn đã tắt cho JD này");
-        }
-        if (sessionId && isMountedRef.current) {
-          sessionVideoRecorder.start(sessionId, videoRef.current, stream);
+          setGazeStatus("Giám sát hướng nhìn đã tắt cho vị trí này");
         }
       } catch (err) {
         if (curReqId !== reqIdRef.current || !isMountedRef.current) return;
@@ -2398,7 +2440,7 @@ export function InterviewRoom({ go }: Props) {
           setGazeStatus(
             gazeEnabled
               ? "Nhìn thẳng • Bình thường"
-              : "Giám sát hướng nhìn đã tắt cho JD này",
+              : "Giám sát hướng nhìn đã tắt cho vị trí này",
           );
         } else {
           newVStream.getTracks().forEach((t) => {
@@ -2786,11 +2828,15 @@ export function InterviewRoom({ go }: Props) {
         <section className="room-question-block">
           <div className="room-question-meta">
             <div className="room-question-eyebrow">
-              <span className="room-stage-name">Vòng {stage}</span>
+              <span className="room-stage-name">
+                Vòng {getInterviewStageLabel(stage)}
+              </span>
               <span className="room-dot-sep" aria-hidden="true">
                 ·
               </span>
-              <span className="room-criterion-name">{criterion}</span>
+              <span className="room-criterion-name">
+                {getCompetencyLabel(criterion)}
+              </span>
             </div>
 
             <button
@@ -2880,35 +2926,10 @@ export function InterviewRoom({ go }: Props) {
             )
           )}
 
-        </section>
-
-        {/* Reserved feedback slot under video: status, errors, and focus warnings */}
-        <div className="flex min-h-[48px] w-full max-w-[760px] shrink-0 flex-col items-center justify-center gap-2">
-          {error && (
-            <div className="room-inline-alert w-full" role="alert">
-              <span>{error}</span>
-              <div className="room-inline-alert-actions">
-                <button
-                  type="button"
-                  className="room-alert-btn is-primary"
-                  onClick={retryMicrophone}
-                >
-                  Thử lại Micro
-                </button>
-                <button
-                  type="button"
-                  className="room-alert-btn"
-                  onClick={() => setShowTextInput(true)}
-                >
-                  Gõ văn bản
-                </button>
-              </div>
-            </div>
-          )}
-
+          {/* Bottom-center processing overlay inside video frame (zero layout shift) */}
           {inRoomStatus && (
             <div
-              className="room-eval-bar w-full"
+              className="room-processing-pill"
               role="status"
               aria-live="polite"
             >
@@ -2917,26 +2938,57 @@ export function InterviewRoom({ go }: Props) {
             </div>
           )}
 
-          {tabWarning && tabSwitchCount > 0 && (
-            <div
-              className="flex w-full items-center justify-between gap-3 rounded-[10px] border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-900"
-              role="status"
-            >
-              <span>
-                <b>Cảnh báo:</b> Hệ thống ghi nhận bạn vừa rời khỏi cửa sổ phỏng
-                vấn ({tabSwitchCount} lần). Vui lòng giữ nguyên màn hình phỏng
-                vấn.
-              </span>
-              <button
-                type="button"
-                onClick={() => setTabWarning(false)}
-                className="shrink-0 rounded-md px-2 py-0.5 font-medium text-amber-800 hover:bg-amber-100"
+        </section>
+
+        {/* Full-width alert & focus warning slot aligned 100% with the video frame */}
+        {(error || (tabWarning && tabSwitchCount > 0)) && (
+          <div className="flex w-full shrink-0 flex-col gap-2">
+            {error && (
+              <div className="room-inline-alert w-full" role="alert">
+                <span>{error}</span>
+                <div className="room-inline-alert-actions">
+                  <button
+                    type="button"
+                    className="room-alert-btn is-primary"
+                    onClick={retryMicrophone}
+                  >
+                    Thử lại Micro
+                  </button>
+                  <button
+                    type="button"
+                    className="room-alert-btn"
+                    onClick={() => setShowTextInput(true)}
+                  >
+                    Gõ văn bản
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {tabWarning && tabSwitchCount > 0 && (
+              <div
+                className="flex w-full items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50/95 px-4 py-2.5 text-[13px] text-amber-950 shadow-2xs"
+                role="status"
               >
-                Đã hiểu
-              </button>
-            </div>
-          )}
-        </div>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                  <span className="leading-snug">
+                    <b className="font-semibold">Lưu ý tập trung:</b> Hệ thống
+                    ghi nhận bạn vừa rời khỏi cửa sổ phỏng vấn ({tabSwitchCount}{" "}
+                    lần). Vui lòng giữ nguyên màn hình phỏng vấn.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTabWarning(false)}
+                  className="shrink-0 rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100 cursor-pointer"
+                >
+                  Đã hiểu
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Clean Light Editorial Text Composer (only shown when user opts to type) */}
         {showTextInput && (
@@ -3126,7 +3178,7 @@ export function ProcessingPage({ go }: Props) {
           return;
         }
         if (next.status === "failed") {
-          setError(next.error || "Whisper xử lý thất bại");
+          setError(next.error || "Không thể nhận diện giọng nói. Vui lòng thử lại.");
           return;
         }
         timer = window.setTimeout(poll, 400);
@@ -3152,7 +3204,7 @@ export function ProcessingPage({ go }: Props) {
     done = job?.status === "completed" && !advancing && !error;
   const stages = [
     [
-      "Audio đã tải lên",
+      "Bản ghi âm đã tải lên",
       [
         "queued",
         "loading_model",
@@ -3161,9 +3213,9 @@ export function ProcessingPage({ go }: Props) {
         "completed",
       ],
     ],
-    ["Whisper nhận dạng", ["transcribing", "correcting_text", "completed"]],
-    ["Hiệu chỉnh thuật ngữ", ["correcting_text", "completed"]],
-    ["Transcript sẵn sàng", ["completed"]],
+    ["Nhận diện giọng nói", ["transcribing", "correcting_text", "completed"]],
+    ["Chuẩn hóa thuật ngữ", ["correcting_text", "completed"]],
+    ["Nội dung trả lời sẵn sàng", ["completed"]],
   ] as const;
   return (
     <div className="processing-page">
@@ -3189,7 +3241,7 @@ export function ProcessingPage({ go }: Props) {
               ? "ĐÃ HOÀN TẤT"
               : advancing
                 ? "AI ĐANG TẠO CÂU TIẾP THEO"
-                : "WHISPER ĐANG XỬ LÝ"}
+                : "ĐANG PHÂN TÍCH GIỌNG NÓI"}
         </span>
         <h1>
           {failed
@@ -3197,14 +3249,14 @@ export function ProcessingPage({ go }: Props) {
             : done
               ? "Câu trả lời đã được xử lý"
               : advancing
-                ? "Đang đánh giá transcript"
+                ? "Đang phân tích câu trả lời"
                 : "Đang chuyển giọng nói thành văn bản"}
         </h1>
         <p>
           {error ||
             (advancing
-              ? "AI đang dùng câu trả lời để tạo câu hỏi phỏng vấn thích ứng tiếp theo."
-              : "Audio đang được nhận dạng và hiệu chỉnh thuật ngữ IT bằng datastore đã xác minh.")}
+              ? "AI đang phân tích câu trả lời để tạo câu hỏi phỏng vấn phù hợp tiếp theo."
+              : "Hệ thống đang nhận diện giọng nói và chuẩn hóa thuật ngữ chuyên ngành.")}
         </p>
         <div className="process-progress">
           <span>
@@ -3214,7 +3266,7 @@ export function ProcessingPage({ go }: Props) {
         </div>
         <div className="stt-timing">
           <div>
-            <small>WHISPER NHẬN DẠNG</small>
+            <small>THỜI GIAN NHẬN DIỆN</small>
             <b>
               {job?.result?.inference_ms != null
                 ? `${(job.result.inference_ms / 1000).toFixed(2)} giây`
@@ -3222,7 +3274,7 @@ export function ProcessingPage({ go }: Props) {
             </b>
           </div>
           <div>
-            <small>TỔNG XỬ LÝ STT</small>
+            <small>TỔNG THỜI GIAN XỬ LÝ</small>
             <b>
               {job?.result
                 ? `${(job.result.latency_ms / 1000).toFixed(2)} giây`
@@ -3269,7 +3321,7 @@ export function ProcessingPage({ go }: Props) {
           >
             {nextSession?.current_question
               ? "Câu hỏi tiếp theo"
-              : "Xem transcript"}{" "}
+              : "Xem báo cáo đánh giá"}{" "}
             <ArrowRight />
           </button>
         )}
@@ -3279,8 +3331,8 @@ export function ProcessingPage({ go }: Props) {
           </button>
         )}
         <small>
-          Model được load lần đầu có thể mất thêm thời gian. Bạn có thể giữ
-          trang này mở.
+          Lần khởi động đầu tiên có thể mất thêm vài giây. Vui lòng giữ nguyên
+          trang này.
         </small>
       </main>
     </div>

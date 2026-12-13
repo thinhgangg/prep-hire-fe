@@ -43,6 +43,12 @@ import {
   type JobDetail,
   type JobReportResponse,
 } from "@/services/jobApi";
+import { Badge } from "@/components/ui/badge";
+import {
+  getHrDecisionLabel,
+  getHrDecisionTone,
+  getSessionStatusLabel,
+} from "@/utils/uiLabels";
 
 type Props = { go: (page: Page) => void };
 
@@ -118,7 +124,7 @@ export function JobsPage({ go }: Props) {
       const rep = await fetchJobReport(job.id);
       setJobReport(rep);
     } catch (err: any) {
-      showNotice("err", err?.message || "Không thể tải báo cáo JD.");
+      showNotice("err", err?.message || "Không thể tải báo cáo vị trí.");
       setReportOpen(false);
     } finally {
       setReportLoading(false);
@@ -195,7 +201,7 @@ export function JobsPage({ go }: Props) {
         title="Quản lý công việc"
         description={
           user?.role === "HR"
-            ? "Tải lên file JD hoặc tạo tin tuyển dụng mới để ứng viên thấy và tham gia phỏng vấn."
+            ? "Tải lên tệp mô tả công việc hoặc tạo tin tuyển dụng mới để ứng viên thấy và tham gia phỏng vấn."
             : "Kiểm duyệt, theo dõi báo cáo và quản lý trạng thái toàn bộ tin tuyển dụng trên hệ thống."
         }
         action={
@@ -314,7 +320,7 @@ export function JobsPage({ go }: Props) {
                               e.stopPropagation();
                               void openJobReport(j);
                             }}
-                            title="Báo cáo JD"
+                            title="Báo cáo vị trí"
                           >
                             <BarChart3 className="h-3.5 w-3.5" />
                           </Button>
@@ -383,7 +389,7 @@ export function JobsPage({ go }: Props) {
                     size="sm"
                     onClick={() => openJobReport(selectedJob)}
                   >
-                    <BarChart3 className="h-3.5 w-3.5" /> Báo cáo JD
+                    <BarChart3 className="h-3.5 w-3.5" /> Báo cáo vị trí
                   </Button>
                   <Button
                     type="button"
@@ -431,7 +437,7 @@ export function JobsPage({ go }: Props) {
             </DialogTitle>
             <DialogDescription>
               {jobReport?.company_name ||
-                "Tổng hợp kết quả các ứng viên đã tham gia phỏng vấn cho JD này."}
+                "Tổng hợp kết quả các ứng viên đã tham gia phỏng vấn cho vị trí này."}
             </DialogDescription>
           </DialogHeader>
 
@@ -474,19 +480,24 @@ export function JobsPage({ go }: Props) {
 
               <div className="flex flex-wrap gap-2 text-xs">
                 <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-zinc-700">
-                  Chờ duyệt: <b>{jobReport.decisions.pending ?? 0}</b>
+                  {getHrDecisionLabel("pending", { short: true })}:{" "}
+                  <b>{jobReport.decisions.pending ?? 0}</b>
                 </span>
                 <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-700">
-                  Shortlist: <b>{jobReport.decisions.shortlisted ?? 0}</b>
+                  {getHrDecisionLabel("shortlisted", { short: true })}:{" "}
+                  <b>{jobReport.decisions.shortlisted ?? 0}</b>
                 </span>
                 <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-indigo-700">
-                  Vòng tiếp: <b>{jobReport.decisions.interview_next ?? 0}</b>
+                  {getHrDecisionLabel("interview_next", { short: true })}:{" "}
+                  <b>{jobReport.decisions.interview_next ?? 0}</b>
                 </span>
                 <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">
-                  Tuyển dụng: <b>{jobReport.decisions.hired ?? 0}</b>
+                  {getHrDecisionLabel("hired", { short: true })}:{" "}
+                  <b>{jobReport.decisions.hired ?? 0}</b>
                 </span>
                 <span className="rounded-full bg-rose-50 px-2.5 py-1 text-rose-700">
-                  Từ chối: <b>{jobReport.decisions.rejected ?? 0}</b>
+                  {getHrDecisionLabel("rejected", { short: true })}:{" "}
+                  <b>{jobReport.decisions.rejected ?? 0}</b>
                 </span>
               </div>
 
@@ -518,14 +529,11 @@ export function JobsPage({ go }: Props) {
                               {row.candidate_name || "Ứng viên"}
                             </div>
                             <div className="text-xs text-zinc-500">
-                              {row.candidate_email ||
-                                row.session_id.slice(0, 8)}
+                              {row.candidate_email || "Chưa có email"}
                             </div>
                           </td>
                           <td className="px-3 py-2.5 text-xs">
-                            {row.status === "completed"
-                              ? "Hoàn thành"
-                              : "Đang làm"}
+                            {getSessionStatusLabel(row.status)}
                           </td>
                           <td className="px-3 py-2.5 font-semibold text-zinc-900">
                             {row.effective_score != null
@@ -543,7 +551,12 @@ export function JobsPage({ go }: Props) {
                               : "—"}
                           </td>
                           <td className="px-3 py-2.5 text-xs">
-                            {row.decision}
+                            <Badge
+                              variant={getHrDecisionTone(row.decision)}
+                              className="rounded-full text-[11px]"
+                            >
+                              {getHrDecisionLabel(row.decision, { short: true })}
+                            </Badge>
                           </td>
                           <td className="px-3 py-2.5 text-right">
                             <Button

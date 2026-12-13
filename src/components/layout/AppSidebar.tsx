@@ -18,6 +18,7 @@ import { useAuth } from "@/auth/AuthContext";
 import { BrandLogo } from "@/components/BrandLogo";
 import { cn } from "@/lib/utils";
 import { getAvatarInitials } from "@/utils/scoreMeta";
+import { getUserRoleLabel } from "@/utils/uiLabels";
 
 export type SidebarRole = "user" | "admin";
 
@@ -125,20 +126,13 @@ export function AppSidebar({
           .filter((sec) => sec.items.length > 0)
       : baseSections;
 
-  const displayName =
-    user?.name ||
-    (role === "admin"
-      ? user?.role === "HR"
-        ? "Nhà tuyển dụng"
-        : "Quản trị viên"
-      : "Ứng viên");
-
-  const roleSubtitle =
-    role === "admin"
-      ? user?.role === "HR"
-        ? "Nhà tuyển dụng"
-        : "Quản trị viên"
+  const roleSubtitle = user?.role
+    ? getUserRoleLabel(user.role)
+    : role === "admin"
+      ? "Quản trị viên"
       : "Ứng viên";
+
+  const displayName = user?.name || roleSubtitle;
 
   const initials = getAvatarInitials(
     displayName,

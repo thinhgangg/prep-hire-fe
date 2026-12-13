@@ -3011,7 +3011,6 @@ td:first-child {
 .room-stage-name {
   font-weight: 600;
   color: #18181b;
-  text-transform: capitalize;
 }
 
 .room-dot-sep {
@@ -3292,6 +3291,36 @@ td:first-child {
   background: #dc2626;
   border-color: #dc2626;
   color: #ffffff;
+}
+
+/* Floating processing status pill inside bottom-center of video stage (zero layout shift) */
+.room-processing-pill {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  max-width: calc(100% - 28px);
+  background: rgba(24, 24, 27, 0.84);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  padding: 7px 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #fafafa;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.room-processing-pill .room-spinner {
+  border-color: rgba(255, 255, 255, 0.28);
+  border-top-color: #34d399;
 }
 
 .room-eval-bar {
