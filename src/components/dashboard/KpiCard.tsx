@@ -71,16 +71,6 @@ export function KpiCard({
           >
             {value}
           </span>
-          {badgeText && (
-            <span
-              className={cn(
-                "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium leading-tight",
-                BADGE_STYLES[badgeTone],
-              )}
-            >
-              {badgeText}
-            </span>
-          )}
         </div>
         {subtitle && (
           <p className="m-0 mt-2 truncate text-[12px] text-zinc-400">

@@ -690,7 +690,7 @@ function Overview({
               </h2>
               {isScoreOverridden && (
                 <Badge variant="secondary" className="text-xs">
-                  Điểm HR điều chỉnh (AI: {evalData.overallScore})
+                  Nhà tuyển dụng đã điều chỉnh (Điểm AI gốc: {evalData.overallScore})
                 </Badge>
               )}
             </div>
