@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
+import { formatFriendlyError } from "@/utils/uiLabels";
 
 const NOTIFICATION_ITEMS = [
   {
@@ -102,8 +103,10 @@ export function SettingsFormContent({
         location: location.trim(),
       });
       toast.success("Cập nhật hồ sơ thành công.");
-    } catch (err: any) {
-      toast.error(err?.message || "Không thể lưu thông tin. Vui lòng thử lại.");
+    } catch (err: unknown) {
+      toast.error(
+        formatFriendlyError(err, "Không thể lưu thông tin. Vui lòng thử lại."),
+      );
     } finally {
       setSaving(false);
     }
@@ -126,8 +129,8 @@ export function SettingsFormContent({
       setNewPw("");
       setConfirmPw("");
       toast.success("Đổi mật khẩu thành công.");
-    } catch (err: any) {
-      toast.error(err?.message || "Không thể đổi mật khẩu.");
+    } catch (err: unknown) {
+      toast.error(formatFriendlyError(err, "Không thể đổi mật khẩu."));
     } finally {
       setChangingPw(false);
     }

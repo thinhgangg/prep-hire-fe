@@ -103,6 +103,7 @@ export type PersistedGazeReport = {
 export type InterviewSession = {
   session_id: string;
   user_id?: number | null;
+  source_job_id?: number | null;
   candidate_name?: string | null;
   candidate_email?: string | null;
   status: string;

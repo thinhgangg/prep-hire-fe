@@ -15,7 +15,11 @@ import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "./StatusBadge";
 import { fetchJobDetail, type JobDetail } from "@/services/jobApi";
 import { deduplicateJobSkills, getAvatarInitials } from "@/utils/scoreMeta";
-import { getEmploymentTypeLabel, getJobLevelLabel } from "@/utils/uiLabels";
+import {
+  formatFriendlyError,
+  getEmploymentTypeLabel,
+  getJobLevelLabel,
+} from "@/utils/uiLabels";
 
 export type JobDrawerSummary = {
   id: number;
@@ -102,9 +106,7 @@ export function JobDetailDrawer({
       .catch((err) => {
         if (!cancelled) {
           setError(
-            err instanceof Error
-              ? err.message
-              : "Không thể tải chi tiết mô tả công việc.",
+            formatFriendlyError(err, "Không thể tải chi tiết mô tả công việc."),
           );
         }
       })

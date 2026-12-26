@@ -34,6 +34,11 @@ const JobEditorPage = lazy(() =>
     default: m.JobEditorPage,
   })),
 );
+const JobWorkspacePage = lazy(() =>
+  import("../admin/pages/JobWorkspacePage").then((m) => ({
+    default: m.JobWorkspacePage,
+  })),
+);
 const SystemHealthPage = lazy(() =>
   import("../admin/pages/SystemHealthPage").then((m) => ({
     default: m.SystemHealthPage,
@@ -258,6 +263,10 @@ function AppRoutes() {
           element={adminOnly(<StaffScreen component={JobsPage} />)}
         />
         <Route
+          path="/admin/jobs/:id"
+          element={adminOnly(<StaffScreen component={JobWorkspacePage} />)}
+        />
+        <Route
           path="/admin/jobs/:id/edit"
           element={adminOnly(<StaffScreen component={JobEditorPage} />)}
         />
@@ -322,6 +331,10 @@ function AppRoutes() {
         <Route
           path="/hr/jobs/new"
           element={hrOnly(<StaffScreen component={JobEditorPage} />)}
+        />
+        <Route
+          path="/hr/jobs/:id"
+          element={hrOnly(<StaffScreen component={JobWorkspacePage} />)}
         />
         <Route
           path="/hr/jobs/:id/edit"

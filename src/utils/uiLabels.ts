@@ -172,12 +172,16 @@ export const HR_DECISION_OPTIONS: {
   shortLabel: string;
   tone: "secondary" | "warning" | "success" | "destructive";
 }[] = [
-  { value: "pending", label: "Chờ đánh giá", shortLabel: "Chờ duyệt", tone: "secondary" },
-  { value: "shortlisted", label: "Vào danh sách rút gọn", shortLabel: "Danh sách rút gọn", tone: "warning" },
-  { value: "interview_next", label: "Mời vòng tiếp theo", shortLabel: "Vòng tiếp theo", tone: "warning" },
-  { value: "hired", label: "Đề nghị tuyển dụng", shortLabel: "Tuyển dụng", tone: "success" },
-  { value: "rejected", label: "Chưa phù hợp", shortLabel: "Từ chối", tone: "destructive" },
+  { value: "pending", label: "Chưa đánh giá", shortLabel: "Chưa đánh giá", tone: "secondary" },
+  { value: "shortlisted", label: "Tiềm năng", shortLabel: "Tiềm năng", tone: "warning" },
+  { value: "interview_next", label: "Mời vòng tiếp", shortLabel: "Mời vòng tiếp", tone: "success" },
+  { value: "hired", label: "Đề nghị tuyển dụng", shortLabel: "Đề nghị tuyển dụng", tone: "success" },
+  { value: "rejected", label: "Chưa phù hợp", shortLabel: "Chưa phù hợp", tone: "destructive" },
 ];
+
+export const PRIMARY_HR_DECISION_OPTIONS = HR_DECISION_OPTIONS.filter(
+  (opt) => opt.value !== "hired",
+);
 
 export const HR_DECISION_LABELS: Record<string, string> = Object.fromEntries(
   HR_DECISION_OPTIONS.map((o) => [o.value, o.label]),
@@ -190,7 +194,7 @@ export function getHrDecisionLabel(
   const key = normalizeKey(decision);
   const found = HR_DECISION_OPTIONS.find((o) => o.value === key);
   if (found) return options?.short ? found.shortLabel : found.label;
-  return "Chờ đánh giá";
+  return "Chưa đánh giá";
 }
 
 export function getHrDecisionTone(
@@ -205,34 +209,34 @@ export function getHrDecisionTone(
 // ---------------------------------------------------------------------------
 
 export const JOB_LEVEL_OPTIONS: { value: string; label: string }[] = [
-  { value: "intern", label: "Thực tập sinh" },
-  { value: "fresher", label: "Mới tốt nghiệp" },
-  { value: "junior", label: "Sơ cấp" },
-  { value: "mid", label: "Trung cấp" },
-  { value: "senior", label: "Cao cấp" },
-  { value: "lead", label: "Trưởng nhóm" },
+  { value: "intern", label: "Intern" },
+  { value: "fresher", label: "Fresher" },
+  { value: "junior", label: "Junior" },
+  { value: "mid", label: "Middle" },
+  { value: "senior", label: "Senior" },
+  { value: "lead", label: "Lead" },
 ];
 
 export const JOB_LEVEL_LABELS: Record<string, string> = {
-  intern: "Thực tập sinh",
-  internship: "Thực tập sinh",
-  fresher: "Mới tốt nghiệp",
-  entry: "Mới tốt nghiệp",
-  junior: "Sơ cấp",
-  mid: "Trung cấp",
-  middle: "Trung cấp",
-  intermediate: "Trung cấp",
-  senior: "Cao cấp",
-  lead: "Trưởng nhóm",
-  principal: "Chuyên gia đầu ngành",
-  manager: "Quản lý",
+  intern: "Intern",
+  internship: "Intern",
+  fresher: "Fresher",
+  entry: "Fresher",
+  junior: "Junior",
+  mid: "Middle",
+  middle: "Middle",
+  senior: "Senior",
+  lead: "Lead",
+  principal: "Principal",
+  manager: "Manager",
   beginner: "Cơ bản",
+  intermediate: "Trung cấp",
   advanced: "Nâng cao",
 };
 
 export function getJobLevelLabel(
   level?: string | null,
-  fallback = "Trung cấp",
+  fallback = "Middle",
 ): string {
   const raw = (level || "").trim();
   if (!raw) return fallback;
@@ -348,15 +352,58 @@ export function getGazeDirectionLabel(direction?: string | null): string {
 }
 
 // ---------------------------------------------------------------------------
-// 10. Friendly HTTP Fallback Errors (Never show raw "HTTP 500" to end users)
+// 10. Friendly HTTP & Network Fallback Errors (Never show raw "HTTP 500" or "Failed to fetch")
 // ---------------------------------------------------------------------------
+
+export class ApiHttpError extends Error {
+  status: number;
+  isSystemError: boolean;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiHttpError";
+    this.status = status;
+    this.isSystemError = status === 0 || status >= 500;
+  }
+}
+
+const RAW_TECHNICAL_ERROR_PATTERNS = [
+  /^HTTP\s+\d+$/i,
+  /^TTS\s+HTTP\s+\d+$/i,
+  /^Database unavailable$/i,
+  /^Internal Server Error$/i,
+  /^Bad Gateway$/i,
+  /^Service Unavailable$/i,
+  /^Gateway Timeout$/i,
+  /^Not Found$/i,
+  /^Unauthorized$/i,
+  /^Forbidden$/i,
+  /^Failed to fetch$/i,
+  /^NetworkError/i,
+  /^Load failed$/i,
+];
+
+const NETWORK_ERROR_KEYWORDS = [
+  "failed to fetch",
+  "networkerror",
+  "load failed",
+  "network request failed",
+  "err_network",
+  "err_connection",
+  "aborterror",
+  "the operation was aborted",
+];
+
+function isRawTechnicalDetail(value: string): boolean {
+  return RAW_TECHNICAL_ERROR_PATTERNS.some((re) => re.test(value));
+}
 
 export function formatFriendlyHttpError(
   status: number,
   detail?: string | null,
 ): string {
   const cleaned = (detail || "").trim();
-  if (cleaned && !/^HTTP\s+\d+$/i.test(cleaned) && !/^TTS\s+HTTP\s+\d+$/i.test(cleaned)) {
+  if (cleaned && !isRawTechnicalDetail(cleaned)) {
     return cleaned;
   }
   switch (status) {
@@ -379,8 +426,62 @@ export function formatFriendlyHttpError(
     case 502:
     case 503:
     case 504:
-      return "Hệ thống đang bận hoặc đang kết nối lại. Vui lòng thử lại sau ít phút.";
+      return "Hệ thống đang tạm gián đoạn. Vui lòng thử lại sau ít phút.";
     default:
       return "Hệ thống tạm thời gặp sự cố. Vui lòng thử lại sau.";
   }
+}
+
+export function isNetworkOrSystemError(err: unknown): boolean {
+  if (err instanceof ApiHttpError) return err.isSystemError;
+  if (err instanceof Error) {
+    const lower = err.message.trim().toLowerCase();
+    if (NETWORK_ERROR_KEYWORDS.some((kw) => lower.includes(kw))) return true;
+    if (
+      lower.includes("tạm gián đoạn") ||
+      lower.includes("kết nối đến máy chủ") ||
+      lower.includes("tạm thời gặp sự cố")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function formatFriendlyError(err: unknown, fallback: string): string {
+  if (err instanceof Error) {
+    const cleaned = err.message.trim();
+    const lower = cleaned.toLowerCase();
+    if (NETWORK_ERROR_KEYWORDS.some((kw) => lower.includes(kw))) {
+      return "Không thể kết nối đến máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.";
+    }
+    if (cleaned && !isRawTechnicalDetail(cleaned)) {
+      return cleaned;
+    }
+  }
+  return fallback;
+}
+
+// ---------------------------------------------------------------------------
+// 11. Accent-insensitive Vietnamese Search Helper
+// ---------------------------------------------------------------------------
+
+export function normalizeVietnameseText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function matchesVietnameseSearch(
+  haystack: string | null | undefined,
+  query: string,
+): boolean {
+  const normalizedQuery = normalizeVietnameseText(query);
+  if (!normalizedQuery) return true;
+  if (!haystack) return false;
+  return normalizeVietnameseText(haystack).includes(normalizedQuery);
 }

@@ -26,6 +26,7 @@ import {
 } from "@/services/sttApi";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
+import { formatFriendlyError } from "@/utils/uiLabels";
 
 type Props = { go: (page: Page) => void };
 
@@ -72,9 +73,7 @@ export function SystemHealthPage({ go }: Props) {
       setSttWorker(sttRes);
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Không thể kiểm tra trạng thái hệ thống.",
+        formatFriendlyError(err, "Không thể kiểm tra trạng thái hệ thống."),
       );
     } finally {
       setLoading(false);

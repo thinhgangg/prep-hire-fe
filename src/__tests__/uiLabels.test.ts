@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+  ApiHttpError,
+  formatFriendlyError,
   formatFriendlyHttpError,
   getCompetencyLabel,
   getCvBreakdownLabel,
@@ -12,6 +14,8 @@ import {
   getJobLevelLabel,
   getSessionStatusLabel,
   getUserRoleLabel,
+  isNetworkOrSystemError,
+  matchesVietnameseSearch,
 } from "../utils/uiLabels";
 
 describe("Centralized UI Labels mapping", () => {
@@ -38,15 +42,20 @@ describe("Centralized UI Labels mapping", () => {
     expect(getUserRoleLabel("HR")).toBe("Nhà tuyển dụng");
     expect(getUserRoleLabel("ADMIN")).toBe("Quản trị viên");
 
-    expect(getHrDecisionLabel("pending")).toBe("Chờ đánh giá");
-    expect(getHrDecisionLabel("shortlisted")).toBe("Vào danh sách rút gọn");
-    expect(getHrDecisionLabel("interview_next")).toBe("Mời vòng tiếp theo");
+    expect(getHrDecisionLabel("pending")).toBe("Chưa đánh giá");
+    expect(getHrDecisionLabel("pending", { short: true })).toBe("Chưa đánh giá");
+    expect(getHrDecisionLabel("shortlisted")).toBe("Tiềm năng");
+    expect(getHrDecisionLabel("shortlisted", { short: true })).toBe("Tiềm năng");
+    expect(getHrDecisionLabel("interview_next")).toBe("Mời vòng tiếp");
     expect(getHrDecisionLabel("hired")).toBe("Đề nghị tuyển dụng");
     expect(getHrDecisionLabel("rejected")).toBe("Chưa phù hợp");
 
-    expect(getJobLevelLabel("intern")).toBe("Thực tập sinh");
-    expect(getJobLevelLabel("Level: MID")).toBe("Trung cấp");
-    expect(getJobLevelLabel("senior")).toBe("Cao cấp");
+    expect(getJobLevelLabel("intern")).toBe("Intern");
+    expect(getJobLevelLabel("fresher")).toBe("Fresher");
+    expect(getJobLevelLabel("junior")).toBe("Junior");
+    expect(getJobLevelLabel("Level: MID")).toBe("Middle");
+    expect(getJobLevelLabel("senior")).toBe("Senior");
+    expect(getJobLevelLabel("lead")).toBe("Lead");
 
     expect(getEmploymentTypeLabel("Full-time")).toBe("Toàn thời gian");
     expect(getEmploymentTypeLabel("hybrid")).toBe("Kết hợp trực tiếp & từ xa");
@@ -69,6 +78,39 @@ describe("Centralized UI Labels mapping", () => {
     expect(formatFriendlyHttpError(403, "Bạn không có quyền truy cập.")).toBe(
       "Bạn không có quyền truy cập.",
     );
+    expect(formatFriendlyHttpError(503, "Database unavailable")).not.toContain(
+      "Database",
+    );
+    expect(formatFriendlyHttpError(503, "Database unavailable")).toContain(
+      "tạm gián đoạn",
+    );
+  });
+
+  it("formats raw network errors and classifies system errors accurately", () => {
+    const netMsg = formatFriendlyError(
+      new TypeError("Failed to fetch"),
+      "Lỗi mặc định",
+    );
+    expect(netMsg).toContain("Không thể kết nối đến máy chủ");
+    expect(netMsg).not.toContain("Failed to fetch");
+
+    expect(isNetworkOrSystemError(new ApiHttpError("Gián đoạn", 503))).toBe(true);
+    expect(isNetworkOrSystemError(new ApiHttpError("Mất mạng", 0))).toBe(true);
+    expect(isNetworkOrSystemError(new TypeError("Failed to fetch"))).toBe(true);
+    expect(isNetworkOrSystemError(new ApiHttpError("Sai mật khẩu", 401))).toBe(
+      false,
+    );
+  });
+
+  it("matches Vietnamese search queries both with and without diacritics", () => {
+    expect(matchesVietnameseSearch("Nguyễn Đình Duy", "nguyen dinh duy")).toBe(
+      true,
+    );
+    expect(matchesVietnameseSearch("Nguyễn Đình Duy", "dinh")).toBe(true);
+    expect(matchesVietnameseSearch("Nguyễn Đình Duy", "Đình")).toBe(true);
+    expect(matchesVietnameseSearch("Nguyễn Đình Duy", "nguyễn")).toBe(true);
+    expect(matchesVietnameseSearch("Thực tập sinh IT", "thuc tap")).toBe(true);
+    expect(matchesVietnameseSearch("Nguyễn Đình Duy", "tran")).toBe(false);
   });
 });
 

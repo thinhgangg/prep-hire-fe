@@ -1438,33 +1438,35 @@ export class ClientGazeTracker {
     const targetSessionId = explicitSessionId || this.context.sessionId;
     this.lastLoggedStateKey = null;
 
-    console.groupCollapsed(
-      `[GazeLog] Tổng kết phiên (${result.total_duration_seconds}s) | Độ trung thực: ${result.integrity?.overallScore ?? "N/A"} (${result.integrity?.rank ?? "N/A"})`,
-    );
-    console.log("Tóm tắt:", result.summary);
-    console.log("Thống kê khung hình:", {
-      total_frames: result.total_frames,
-      face_frames: result.face_frames,
-      face_presence_pct: result.face_presence_pct,
-      looking_straight_pct: result.looking_straight_pct,
-      looking_away_pct: result.looking_away_pct,
-      not_detected_pct: result.not_detected_pct,
-    });
-    if (result.events.length > 0) {
-      console.table(
-        result.events.map((ev) => ({
-          "Thời điểm": ev.timestamp,
-          "Câu": ev.questionIndex ?? "-",
-          "Hành vi": ev.title,
-          "Hướng": ev.direction ?? "-",
-          "Thời lượng (s)": ev.duration,
-          "Trừ điểm": ev.penalty ?? 0,
-        })),
+    if (import.meta.env.DEV) {
+      console.groupCollapsed(
+        `[GazeLog] Tổng kết phiên (${result.total_duration_seconds}s) | Độ trung thực: ${result.integrity?.overallScore ?? "N/A"} (${result.integrity?.rank ?? "N/A"})`,
       );
-    } else {
-      console.log("Không ghi nhận sự kiện vi phạm hướng nhìn nào.");
+      console.log("Tóm tắt:", result.summary);
+      console.log("Thống kê khung hình:", {
+        total_frames: result.total_frames,
+        face_frames: result.face_frames,
+        face_presence_pct: result.face_presence_pct,
+        looking_straight_pct: result.looking_straight_pct,
+        looking_away_pct: result.looking_away_pct,
+        not_detected_pct: result.not_detected_pct,
+      });
+      if (result.events.length > 0) {
+        console.table(
+          result.events.map((ev) => ({
+            "Thời điểm": ev.timestamp,
+            "Câu": ev.questionIndex ?? "-",
+            "Hành vi": ev.title,
+            "Hướng": ev.direction ?? "-",
+            "Thời lượng (s)": ev.duration,
+            "Trừ điểm": ev.penalty ?? 0,
+          })),
+        );
+      } else {
+        console.log("Không ghi nhận sự kiện vi phạm hướng nhìn nào.");
+      }
+      console.groupEnd();
     }
-    console.groupEnd();
 
     if (targetSessionId) {
       try {
@@ -1681,9 +1683,11 @@ export class ClientGazeTracker {
               )
             : 0;
         this.isCalibrated = true;
-        console.info(
-          `[GazeLog] Hiệu chuẩn hoàn tất (${n} khung hình) | baselineYaw=${this.baselineYaw.toFixed(3)}, baselinePitch=${this.baselinePitch.toFixed(3)}`,
-        );
+        if (import.meta.env.DEV) {
+          console.info(
+            `[GazeLog] Hiệu chuẩn hoàn tất (${n} khung hình) | baselineYaw=${this.baselineYaw.toFixed(3)}, baselinePitch=${this.baselinePitch.toFixed(3)}`,
+          );
+        }
       }
 
       this.machine.step({ kind: "CALIBRATING" }, currentTimeSec);
@@ -1756,9 +1760,11 @@ export class ClientGazeTracker {
     const secs = Math.floor(Math.max(0, timeSec) % 60);
     const ts = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
     const dirPart = direction ? ` (${direction})` : "";
-    console.log(
-      `[GazeLog][${ts}] Câu ${this.context.questionIndex ?? 1} [${this.context.phase ?? "answering"}] -> ${status}${dirPart}`,
-    );
+    if (import.meta.env.DEV) {
+      console.log(
+        `[GazeLog][${ts}] Câu ${this.context.questionIndex ?? 1} [${this.context.phase ?? "answering"}] -> ${status}${dirPart}`,
+      );
+    }
   }
 }
 

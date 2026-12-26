@@ -15,6 +15,22 @@ import {
 import { authFetch } from "../services/authFetch";
 import { invalidateSessionsCache } from "../services/interviewApi";
 import { invalidateJobOptionsCache } from "../services/jobApi";
+import { ApiHttpError, formatFriendlyHttpError } from "../utils/uiLabels";
+
+const NETWORK_UNAVAILABLE_MSG =
+  "Không thể kết nối đến máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.";
+
+async function safeRequest(
+  fetcher: typeof fetch,
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  try {
+    return await fetcher(input, init);
+  } catch {
+    throw new ApiHttpError(NETWORK_UNAVAILABLE_MSG, 0);
+  }
+}
 
 const API_BASE = (
   import.meta.env.VITE_API_BASE_URL ||
@@ -194,7 +210,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     password: string,
   ): Promise<AuthUser> => {
     const trimmedUser = username.trim();
-    const res = await fetch(`${API_BASE}/api/v1/auth/login`, {
+    const res = await safeRequest(fetch, `${API_BASE}/api/v1/auth/login`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
@@ -202,12 +218,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     if (!res.ok) {
-      let errorMsg = "Đăng nhập không thành công";
+      let detail: string | null = null;
       try {
         const err = await res.json();
-        if (err.detail) errorMsg = err.detail;
+        if (err?.detail) detail = String(err.detail);
       } catch {}
-      throw new Error(errorMsg);
+      throw new ApiHttpError(
+        formatFriendlyHttpError(
+          res.status,
+          detail || (res.status < 500 ? "Tên đăng nhập hoặc mật khẩu không chính xác." : null),
+        ),
+        res.status,
+      );
     }
 
     const data = await res.json();
@@ -240,7 +262,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     name?: string,
   ): Promise<AuthUser> => {
     const trimmedEmail = email.trim();
-    const res = await fetch(`${API_BASE}/api/v1/auth/register`, {
+    const res = await safeRequest(fetch, `${API_BASE}/api/v1/auth/register`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
@@ -252,12 +274,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     if (!res.ok) {
-      let errorMsg = "Đăng ký không thành công";
+      let detail: string | null = null;
       try {
         const err = await res.json();
-        if (err.detail) errorMsg = err.detail;
+        if (err?.detail) detail = String(err.detail);
       } catch {}
-      throw new Error(errorMsg);
+      throw new ApiHttpError(
+        formatFriendlyHttpError(
+          res.status,
+          detail || (res.status < 500 ? "Không thể tạo tài khoản. Vui lòng kiểm tra lại thông tin." : null),
+        ),
+        res.status,
+      );
     }
 
     const data = await res.json();
@@ -290,7 +318,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     location?: string;
     email?: string;
   }): Promise<AuthUser> => {
-    const res = await authFetch(`${API_BASE}/api/v1/auth/profile`, {
+    const res = await safeRequest(authFetch, `${API_BASE}/api/v1/auth/profile`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
@@ -298,16 +326,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (res.status === 401) {
       saveUser(null);
-      throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      throw new ApiHttpError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.", 401);
     }
 
     if (!res.ok) {
-      let errDetail = "Không thể cập nhật hồ sơ";
+      let detail: string | null = null;
       try {
         const err = await res.json();
-        if (err.detail) errDetail = err.detail;
+        if (err?.detail) detail = String(err.detail);
       } catch {}
-      throw new Error(errDetail);
+      throw new ApiHttpError(formatFriendlyHttpError(res.status, detail), res.status);
     }
 
     const updatedUser = await res.json();
@@ -333,7 +361,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     currentPassword: string,
     newPassword: string,
   ): Promise<void> => {
-    const res = await authFetch(`${API_BASE}/api/v1/auth/change-password`, {
+    const res = await safeRequest(authFetch, `${API_BASE}/api/v1/auth/change-password`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
@@ -345,16 +373,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (res.status === 401) {
       saveUser(null);
-      throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      throw new ApiHttpError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.", 401);
     }
 
     if (!res.ok) {
-      let errDetail = "Không thể đổi mật khẩu";
+      let detail: string | null = null;
       try {
         const err = await res.json();
-        if (err.detail) errDetail = err.detail;
+        if (err?.detail) detail = String(err.detail);
       } catch {}
-      throw new Error(errDetail);
+      throw new ApiHttpError(formatFriendlyHttpError(res.status, detail), res.status);
     }
 
     try {

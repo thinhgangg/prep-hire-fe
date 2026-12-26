@@ -233,9 +233,44 @@ export function buildUserScoreProgressData(
   };
 }
 
+export type CompetencySummaryPoint = {
+  label: string;
+  shortLabel: string;
+  score: number;
+  count: number;
+};
+
+export type TopWeakCompetencyResult = {
+  strongest: { label: string; shortLabel: string; score: number } | null;
+  weakest: { label: string; shortLabel: string; score: number } | null;
+};
+
+export type HiringPipelineData = {
+  totalCompleted: number;
+  pending: number;
+  shortlisted: number;
+  interview_next: number;
+  hired: number;
+  rejected: number;
+  needsReviewSessions: EvaluatedSessionItem[];
+};
+
+export function getEffectiveSessionScore(item: EvaluatedSessionItem): number {
+  const override = item.session.review?.override_score;
+  if (typeof override === "number" && Number.isFinite(override)) {
+    return Math.round(Math.max(0, Math.min(100, override)));
+  }
+  return item.eval.overallScore;
+}
+
+export function getShortCompetencyLabel(label: string): string {
+  const prefix = label.split("&")[0]?.trim() || label;
+  return SHORT_SKILL_LABELS[prefix] || prefix;
+}
+
 const SHORT_SKILL_LABELS: Record<string, string> = {
   "Kiến thức chuyên môn": "Chuyên môn",
-  "Kỹ năng giải quyết vấn đề": "Giải quyết vấn đề",
+  "Kỹ năng giải quyết vấn đề": "Giải quyết VĐ",
   "Kinh nghiệm thực chiến": "Kinh nghiệm",
   "Kỹ năng giao tiếp": "Giao tiếp",
   "Độ phù hợp công việc": "Phù hợp vị trí",
@@ -244,16 +279,111 @@ const SHORT_SKILL_LABELS: Record<string, string> = {
 export function buildSkillRadarData(
   competencies: { label: string; score: number }[],
 ): SkillRadarPoint[] {
-  return competencies.slice(0, 4).map((comp) => {
-    const prefix = comp.label.split("&")[0]?.trim() || comp.label;
-    const shortLabel = SHORT_SKILL_LABELS[prefix] || prefix;
-    return {
-      skill: shortLabel,
-      fullLabel: comp.label,
-      score: Math.max(0, Math.min(100, Math.round(comp.score))),
-      fullMark: 100,
-    };
+  return competencies.slice(0, 5).map((comp) => ({
+    skill: getShortCompetencyLabel(comp.label),
+    fullLabel: comp.label,
+    score: Math.max(0, Math.min(100, Math.round(comp.score))),
+    fullMark: 100,
+  }));
+}
+
+export function getTopAndWeakestCompetency(
+  competencies: { label: string; score: number }[],
+): TopWeakCompetencyResult {
+  if (!competencies || competencies.length === 0) {
+    return { strongest: null, weakest: null };
+  }
+  const normalized = competencies.map((c) => ({
+    label: c.label,
+    shortLabel: getShortCompetencyLabel(c.label),
+    score: Math.max(0, Math.min(100, Math.round(c.score))),
+  }));
+  const sorted = [...normalized].sort((a, b) => b.score - a.score);
+  return {
+    strongest: sorted[0] || null,
+    weakest: sorted[sorted.length - 1] || null,
+  };
+}
+
+/**
+ * Aggregates average competency scores across ONLY completed sessions.
+ */
+export function buildAverageCompetencies(
+  evaluated: EvaluatedSessionItem[],
+): CompetencySummaryPoint[] {
+  const completed = evaluated.filter(
+    (item) => item.isCompleted && item.eval.competencies?.length > 0,
+  );
+  if (completed.length === 0) return [];
+
+  const buckets = new Map<
+    string,
+    { label: string; shortLabel: string; sum: number; count: number; order: number }
+  >();
+
+  completed.forEach((item) => {
+    item.eval.competencies.slice(0, 5).forEach((comp, idx) => {
+      const key = comp.label.trim();
+      const prev = buckets.get(key) || {
+        label: key,
+        shortLabel: getShortCompetencyLabel(key),
+        sum: 0,
+        count: 0,
+        order: idx,
+      };
+      prev.sum += Number(comp.score) || 0;
+      prev.count += 1;
+      buckets.set(key, prev);
+    });
   });
+
+  return Array.from(buckets.values())
+    .sort((a, b) => a.order - b.order)
+    .map((entry) => ({
+      label: entry.label,
+      shortLabel: entry.shortLabel,
+      score: Math.round(entry.sum / Math.max(1, entry.count)),
+      count: entry.count,
+    }));
+}
+
+/**
+ * Builds HR/Admin hiring funnel counts strictly from real session.review.decision data.
+ */
+export function buildHiringPipelineData(
+  evaluated: EvaluatedSessionItem[],
+): HiringPipelineData {
+  const completed = evaluated.filter((item) => item.isCompleted);
+  let pending = 0;
+  let shortlisted = 0;
+  let interview_next = 0;
+  let hired = 0;
+  let rejected = 0;
+  const needsReviewSessions: EvaluatedSessionItem[] = [];
+
+  for (const item of completed) {
+    const decision = item.session.review?.decision || "pending";
+    if (decision === "shortlisted") shortlisted += 1;
+    else if (decision === "interview_next") interview_next += 1;
+    else if (decision === "hired") hired += 1;
+    else if (decision === "rejected") rejected += 1;
+    else {
+      pending += 1;
+      needsReviewSessions.push(item);
+    }
+  }
+
+  needsReviewSessions.sort((a, b) => b.timestamp - a.timestamp);
+
+  return {
+    totalCompleted: completed.length,
+    pending,
+    shortlisted,
+    interview_next,
+    hired,
+    rejected,
+    needsReviewSessions,
+  };
 }
 
 /**
@@ -372,7 +502,7 @@ export function buildScoreHistogramData(
 
   return binDefs.map((bin, idx) => {
     const count = scored.filter((item) => {
-      const s = item.eval.overallScore;
+      const s = getEffectiveSessionScore(item);
       if (idx === binDefs.length - 1) return s >= bin.min && s <= bin.max;
       return s >= bin.min && s < bin.max;
     }).length;
@@ -395,13 +525,13 @@ export function buildQualityDonutData(
   const totalScored = scored.length;
 
   const high = scored.filter(
-    (item) => getScoreMeta(item.eval.overallScore).key === "good",
+    (item) => getScoreMeta(getEffectiveSessionScore(item)).key === "good",
   ).length;
   const mid = scored.filter(
-    (item) => getScoreMeta(item.eval.overallScore).key === "fair",
+    (item) => getScoreMeta(getEffectiveSessionScore(item)).key === "fair",
   ).length;
   const low = scored.filter(
-    (item) => getScoreMeta(item.eval.overallScore).key === "poor",
+    (item) => getScoreMeta(getEffectiveSessionScore(item)).key === "poor",
   ).length;
 
   const pct = (n: number) =>

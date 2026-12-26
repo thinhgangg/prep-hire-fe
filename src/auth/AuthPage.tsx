@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/components/ui/toast";
+import { formatFriendlyError, isNetworkOrSystemError } from "@/utils/uiLabels";
 import { useAuth } from "./AuthContext";
 import { HOME_BY_ROLE, type AuthUser } from "./types";
 
@@ -78,12 +79,15 @@ export function AuthPage({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [formError, setFormError] = useState("");
+  const [formError, setFormError] = useState<{
+    message: string;
+    tone: "error" | "warning";
+  } | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   // Reset transient feedback when toggling between /login and /register
   useEffect(() => {
-    setFormError("");
+    setFormError(null);
     setFieldErrors({});
     setShowPassword(false);
     setShowConfirm(false);
@@ -116,7 +120,7 @@ export function AuthPage({
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFormError("");
+    setFormError(null);
 
     const errors: FieldErrors = {};
     if (!identifier.trim()) {
@@ -137,12 +141,14 @@ export function AuthPage({
       toast.success(`Đăng nhập thành công. Chào mừng ${authUser.name}!`);
       navigateAfterAuth(authUser);
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Tên đăng nhập hoặc mật khẩu không chính xác.";
-      setFormError(msg);
-      toast.error(msg);
+      const msg = formatFriendlyError(
+        err,
+        "Tên đăng nhập hoặc mật khẩu không chính xác.",
+      );
+      setFormError({
+        message: msg,
+        tone: isNetworkOrSystemError(err) ? "warning" : "error",
+      });
     } finally {
       setBusy(false);
     }
@@ -150,7 +156,7 @@ export function AuthPage({
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFormError("");
+    setFormError(null);
 
     const errors: FieldErrors = {};
     if (!name.trim()) {
@@ -178,12 +184,14 @@ export function AuthPage({
       toast.success(`Đăng ký tài khoản thành công. Chào mừng ${authUser.name}!`);
       navigateAfterAuth(authUser);
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Không thể tạo tài khoản. Vui lòng thử lại.";
-      setFormError(msg);
-      toast.error(msg);
+      const msg = formatFriendlyError(
+        err,
+        "Không thể tạo tài khoản. Vui lòng thử lại.",
+      );
+      setFormError({
+        message: msg,
+        tone: isNetworkOrSystemError(err) ? "warning" : "error",
+      });
     } finally {
       setBusy(false);
     }
@@ -193,7 +201,7 @@ export function AuthPage({
     if (fieldErrors[field]) {
       setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
     }
-    if (formError) setFormError("");
+    if (formError) setFormError(null);
   };
 
   return (
@@ -216,10 +224,20 @@ export function AuthPage({
           {formError && (
             <div
               role="alert"
-              className="mb-4 flex items-start gap-2.5 rounded-lg border border-red-200/90 bg-red-50/75 px-3 py-2.5 text-[13px] leading-snug text-red-700"
+              className={
+                formError.tone === "warning"
+                  ? "mb-4 flex items-start gap-2.5 rounded-lg border border-amber-200/90 bg-amber-50/80 px-3 py-2.5 text-[13px] leading-snug text-amber-800"
+                  : "mb-4 flex items-start gap-2.5 rounded-lg border border-red-200/90 bg-red-50/75 px-3 py-2.5 text-[13px] leading-snug text-red-700"
+              }
             >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-              <span>{formError}</span>
+              <AlertCircle
+                className={
+                  formError.tone === "warning"
+                    ? "mt-0.5 h-4 w-4 shrink-0 text-amber-600"
+                    : "mt-0.5 h-4 w-4 shrink-0 text-red-600"
+                }
+              />
+              <span>{formError.message}</span>
             </div>
           )}
 

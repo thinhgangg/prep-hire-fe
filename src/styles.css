@@ -2959,6 +2959,80 @@ td:first-child {
   animation: roomPulse 1.4s ease-in-out infinite;
 }
 
+.room-header-timer.is-warning {
+  color: #d97706;
+}
+
+.room-header-timer.is-warning .room-timer-dot {
+  background: #f59e0b;
+}
+
+.room-header-timer.is-overtime {
+  color: #dc2626;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+.room-header-timer.is-overtime .room-timer-dot {
+  background: #dc2626;
+}
+
+.room-timer-limit {
+  color: #a1a1aa;
+  font-weight: 500;
+}
+
+.room-timer-hint {
+  font-family: "Be Vietnam Pro", system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  color: #dc2626;
+  margin-left: 2px;
+}
+
+/* Live 5-bar microphone waveform meter */
+.room-mic-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+  margin-left: 2px;
+}
+
+.room-mic-meter i {
+  display: block;
+  width: 2.5px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.92;
+  transition: height 90ms ease-out;
+}
+
+/* Keyboard shortcut hint chip */
+.room-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: rgba(255, 255, 255, 0.9);
+  margin-left: 2px;
+}
+
+.room-composer-hint {
+  font-size: 11.5px;
+  color: #a1a1aa;
+  font-weight: 400;
+}
+
 @keyframes roomPulse {
   0%,
   100% {
@@ -3641,7 +3715,9 @@ td:first-child {
   }
   .room-job-title,
   .room-header-sep,
-  .room-step-bars {
+  .room-step-bars,
+  .room-kbd,
+  .room-timer-hint {
     display: none;
   }
   .room-stage {

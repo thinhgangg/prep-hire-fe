@@ -25,7 +25,11 @@ import {
 } from "@/components/shared";
 import { useAuth } from "@/auth/AuthContext";
 import type { UserRole } from "@/auth/types";
-import { USER_ROLE_LABELS, getUserRoleLabel } from "@/utils/uiLabels";
+import {
+  USER_ROLE_LABELS,
+  formatFriendlyError,
+  getUserRoleLabel,
+} from "@/utils/uiLabels";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { toast } from "@/components/ui/toast";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -170,8 +174,11 @@ export function AccountsPage({ go }: Props) {
     setLoading(true);
     listAdminUsers({ limit: 300, sort_by: "newest" })
       .then((res) => setAccounts(res.users || []))
-      .catch((err: any) =>
-        showNotice("err", err?.message || "Không thể tải danh sách tài khoản."),
+      .catch((err: unknown) =>
+        showNotice(
+          "err",
+          formatFriendlyError(err, "Không thể tải danh sách tài khoản."),
+        ),
       )
       .finally(() => setLoading(false));
   }, []);

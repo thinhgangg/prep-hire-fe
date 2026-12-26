@@ -21,6 +21,7 @@ import { getStaffBasePath } from "@/auth/types";
 import { AppShell, PageHeader, StatusBadge } from "@/components/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { toast } from "@/components/ui/toast";
+import { formatFriendlyError } from "@/utils/uiLabels";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -135,9 +136,11 @@ export function JobEditorPage({ go }: Props) {
           max_attempts: detail.max_attempts ?? 0,
         });
       })
-      .catch((err: any) => {
+      .catch((err: unknown) => {
         if (mounted) {
-          setError(err?.message || "Không thể tải chi tiết vị trí tuyển dụng.");
+          setError(
+            formatFriendlyError(err, "Không thể tải chi tiết vị trí tuyển dụng."),
+          );
         }
       })
       .finally(() => {
@@ -195,7 +198,6 @@ export function JobEditorPage({ go }: Props) {
           const msg =
             "Vui lòng chọn tệp mô tả công việc (PDF, DOCX, TXT hoặc MD).";
           setError(msg);
-          toast.error(msg);
           setSubmitting(false);
           return;
         }
@@ -217,7 +219,6 @@ export function JobEditorPage({ go }: Props) {
         if (!form.title.trim() || !form.company_name.trim()) {
           const msg = "Vui lòng nhập Tên vị trí và Tên công ty.";
           setError(msg);
-          toast.error(msg);
           setSubmitting(false);
           return;
         }
@@ -231,10 +232,8 @@ export function JobEditorPage({ go }: Props) {
         toast.success(`Đã tạo vị trí "${form.title}" thành công.`);
       }
       navigate(`${basePath}/jobs`);
-    } catch (err: any) {
-      const msg = err?.message || "Không thể lưu vị trí tuyển dụng.";
-      setError(msg);
-      toast.error(msg);
+    } catch (err: unknown) {
+      setError(formatFriendlyError(err, "Không thể lưu vị trí tuyển dụng."));
     } finally {
       setSubmitting(false);
     }

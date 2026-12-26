@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowDownToLine,
@@ -6,18 +7,27 @@ import {
   Calculator,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Clock3,
+  ExternalLink,
   FileSearch,
   Info,
   Lightbulb,
   MessageSquare,
   Quote,
   Save,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Target,
   TrendingUp,
+  Users,
   XCircle,
 } from "lucide-react";
+import { useAuth } from "@/auth/AuthContext";
+import { getStaffBasePath } from "@/auth/types";
 import {
   PolarAngleAxis,
   PolarGrid,
@@ -30,6 +40,7 @@ import {
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { toast } from "@/components/ui/toast";
+import { createNotification } from "@/services/adminApi";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -44,6 +55,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   getInterviewSessionById,
   getSessionReview,
+  invalidateSessionsCache,
   loadInterviewSession,
   updateSessionReview,
   type InterviewReview,
@@ -51,29 +63,106 @@ import {
 } from "@/services/interviewApi";
 import { computeAiEvaluation, isAsrHallucination } from "@/utils/aiEvaluation";
 import { explainTurnEvaluation } from "@/utils/turnEvidenceExplainer";
-import { HR_DECISION_OPTIONS } from "@/utils/uiLabels";
+import {
+  PRIMARY_HR_DECISION_OPTIONS,
+  formatFriendlyError,
+  getHrDecisionLabel,
+  getHrDecisionTone,
+} from "@/utils/uiLabels";
 import { VideoReport } from "./VideoReport";
 
-const DECISION_OPTIONS = HR_DECISION_OPTIONS;
+function buildCandidateDecisionNotice(
+  nextDecision: InterviewReview["decision"],
+  jobTitle: string,
+  overrideScore?: number | null,
+  aiScore?: number | null,
+): { title: string; message: string; inlineMessage: string } | null {
+  const hasRealOverride =
+    typeof overrideScore === "number" &&
+    Number.isFinite(overrideScore) &&
+    (aiScore == null || Math.round(overrideScore) !== Math.round(aiScore));
+  const scoreSuffix = hasRealOverride
+    ? ` Điểm tổng kết đã được cập nhật thành ${Math.round(overrideScore)}/100.`
+    : "";
+  if (nextDecision === "shortlisted") {
+    return {
+      title: "Hồ sơ phỏng vấn được đánh dấu Tiềm năng",
+      message: `Nhà tuyển dụng đã đánh dấu phiên phỏng vấn vị trí ${jobTitle} của bạn là Tiềm năng và đang cân nhắc cho vòng tiếp theo.${scoreSuffix}`,
+      inlineMessage: `Hồ sơ của bạn đang được cân nhắc cho vòng tiếp theo.${scoreSuffix}`,
+    };
+  }
+  if (nextDecision === "interview_next") {
+    return {
+      title: "Chúc mừng! Bạn được mời vào vòng tiếp theo",
+      message: `Phiên phỏng vấn vị trí ${jobTitle} của bạn đã đạt yêu cầu sơ tuyển. Nhà tuyển dụng đã đánh dấu Mời vòng tiếp.${scoreSuffix}`,
+      inlineMessage: `Bạn đã đạt yêu cầu sơ tuyển và được mời tham gia vòng tiếp.${scoreSuffix}`,
+    };
+  }
+  if (nextDecision === "hired") {
+    return {
+      title: "Cập nhật đề nghị tuyển dụng",
+      message: `Nhà tuyển dụng đã cập nhật trạng thái Đề nghị tuyển dụng cho vị trí ${jobTitle}.${scoreSuffix}`,
+      inlineMessage: `Nhà tuyển dụng đã cập nhật trạng thái Đề nghị tuyển dụng.${scoreSuffix}`,
+    };
+  }
+  if (nextDecision === "rejected") {
+    return {
+      title: "Cập nhật kết quả phỏng vấn",
+      message: `Nhà tuyển dụng đã hoàn tất xem xét phiên phỏng vấn vị trí ${jobTitle} của bạn. Xem chi tiết kết quả và gợi ý cải thiện trong báo cáo.${scoreSuffix}`,
+      inlineMessage: `Nhà tuyển dụng đã hoàn tất xem xét. Hãy tham khảo gợi ý cải thiện bên dưới.${scoreSuffix}`,
+    };
+  }
+  return null;
+}
+
+const DECISION_SELECT_STYLES: Record<InterviewReview["decision"], string> = {
+  pending: "border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100",
+  shortlisted:
+    "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100/70",
+  interview_next:
+    "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100/70",
+  hired:
+    "border-emerald-400 bg-emerald-100 text-emerald-900 hover:bg-emerald-200/70",
+  rejected: "border-red-300 bg-red-50 text-red-700 hover:bg-red-100/70",
+};
+
+const CANDIDATE_BANNER_STYLES: Record<InterviewReview["decision"], string> = {
+  pending: "border-zinc-200 bg-zinc-50 text-zinc-700",
+  shortlisted: "border-amber-200 bg-amber-50/70 text-amber-950",
+  interview_next: "border-emerald-200 bg-emerald-50/70 text-emerald-950",
+  hired: "border-emerald-300 bg-emerald-50 text-emerald-950",
+  rejected: "border-zinc-200 bg-zinc-50 text-zinc-800",
+};
 
 export function ReportContent({
   sessionId,
   session: propSession,
   candidateView = false,
   onBack,
+  embedded = false,
+  onReviewUpdated,
+  onNextCandidate,
+  fullReportPath,
 }: {
   sessionId?: string;
   session?: InterviewSession | null;
   candidateView?: boolean;
   onBack?: () => void;
+  embedded?: boolean;
+  onReviewUpdated?: (review: InterviewReview) => void;
+  onNextCandidate?: () => void;
+  fullReportPath?: string;
 }) {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const basePath = getStaffBasePath(user?.role);
   const [tab, setTab] = useState("Tổng quan");
   const [session, setSession] = useState<InterviewSession | null>(
     propSession || loadInterviewSession(sessionId),
   );
   const [loadingSession, setLoadingSession] = useState(false);
 
-  // HR Review / Shortlist state (persisted in PostgreSQL)
+  // HR Review state (persisted in PostgreSQL)
   const [shortlisted, setShortlisted] = useState<boolean>(
     Boolean(propSession?.review?.shortlisted),
   );
@@ -91,6 +180,12 @@ export function ReportContent({
   const [overrideReason, setOverrideReason] = useState<string>(
     propSession?.review?.override_reason || "",
   );
+  const [showOverrideEditor, setShowOverrideEditor] = useState<boolean>(
+    Boolean(
+      propSession?.review?.override_score != null ||
+      propSession?.review?.override_reason,
+    ),
+  );
   const [savingReview, setSavingReview] = useState(false);
 
   const effectiveSessionId =
@@ -98,22 +193,28 @@ export function ReportContent({
 
   useEffect(() => {
     let mounted = true;
+    setTab("Tổng quan");
+    setShortlisted(Boolean(propSession?.review?.shortlisted));
+    setDecision(propSession?.review?.decision || "pending");
+    setHrNotes(propSession?.review?.hr_notes || "");
+    setOverrideScore(
+      propSession?.review?.override_score != null
+        ? String(propSession.review.override_score)
+        : "",
+    );
+    setOverrideReason(propSession?.review?.override_reason || "");
+    setShowOverrideEditor(
+      Boolean(
+        propSession?.review?.override_score != null ||
+        propSession?.review?.override_reason,
+      ),
+    );
     if (propSession) {
       setSession(propSession);
-      if (propSession.review) {
-        setShortlisted(Boolean(propSession.review.shortlisted));
-        setDecision(propSession.review.decision || "pending");
-        setHrNotes(propSession.review.hr_notes || "");
-        setOverrideScore(
-          propSession.review.override_score != null
-            ? String(propSession.review.override_score)
-            : "",
-        );
-        setOverrideReason(propSession.review.override_reason || "");
-      }
       return;
     }
     if (sessionId && sessionId !== "latest") {
+      setSession(null);
       setLoadingSession(true);
       getInterviewSessionById(sessionId)
         .then((fetched) => {
@@ -123,6 +224,18 @@ export function ReportContent({
               setShortlisted(Boolean(fetched.review.shortlisted));
               setDecision(fetched.review.decision || "pending");
               setHrNotes(fetched.review.hr_notes || "");
+              setOverrideScore(
+                fetched.review.override_score != null
+                  ? String(fetched.review.override_score)
+                  : "",
+              );
+              setOverrideReason(fetched.review.override_reason || "");
+              if (
+                fetched.review.override_score != null ||
+                fetched.review.override_reason
+              ) {
+                setShowOverrideEditor(true);
+              }
             }
           }
         })
@@ -150,29 +263,85 @@ export function ReportContent({
         rev.override_score != null ? String(rev.override_score) : "",
       );
       setOverrideReason(rev.override_reason || "");
+      if (rev.override_score != null || rev.override_reason) {
+        setShowOverrideEditor(true);
+      }
     });
     return () => {
       mounted = false;
     };
   }, [candidateView, effectiveSessionId]);
 
-  const handleToggleShortlist = async () => {
-    if (!effectiveSessionId) return;
-    const nextShortlisted = !shortlisted;
+  const notifyCandidateDecision = async (
+    nextDecision: InterviewReview["decision"],
+    overrideVal?: number | null,
+  ) => {
+    const targetUserId = session?.user_id;
+    if (
+      candidateView ||
+      !effectiveSessionId ||
+      typeof targetUserId !== "number" ||
+      targetUserId <= 0
+    ) {
+      return false;
+    }
+    const notice = buildCandidateDecisionNotice(
+      nextDecision,
+      evalData.jobTitle,
+      overrideVal,
+      evalData.overallScore,
+    );
+    if (!notice) return false;
+    const created = await createNotification({
+      user_id: targetUserId,
+      title: notice.title,
+      message: notice.message,
+      category: "interview",
+      link: `/app/results/${effectiveSessionId}`,
+    });
+    return Boolean(created);
+  };
+
+  const handleSelectDecision = async (
+    nextDecision: InterviewReview["decision"],
+  ) => {
+    if (!effectiveSessionId || savingReview || nextDecision === decision)
+      return;
+    const prevDecision = decision;
     setSavingReview(true);
     try {
       const updated = await updateSessionReview(effectiveSessionId, {
-        shortlisted: nextShortlisted,
+        decision: nextDecision,
+        shortlisted: nextDecision === "shortlisted",
       });
       setShortlisted(Boolean(updated.shortlisted));
       setDecision(updated.decision);
-      toast.success(
-        updated.shortlisted
-          ? "Đã đưa ứng viên vào danh sách rút gọn."
-          : "Đã bỏ ứng viên khỏi danh sách rút gọn.",
+      setSession((prev) => (prev ? { ...prev, review: updated } : prev));
+      invalidateSessionsCache();
+      onReviewUpdated?.(updated);
+
+      const notified =
+        updated.decision !== prevDecision && updated.decision !== "pending"
+          ? await notifyCandidateDecision(
+              updated.decision,
+              updated.override_score ?? null,
+            )
+          : false;
+
+      if (updated.decision === "pending") {
+        toast.success("Đã chuyển trạng thái về Chưa đánh giá.");
+      } else {
+        const label = getHrDecisionLabel(updated.decision);
+        toast.success(
+          notified
+            ? `Đã chuyển sang "${label}" và gửi thông báo cho ứng viên.`
+            : `Đã cập nhật trạng thái "${label}".`,
+        );
+      }
+    } catch (err: unknown) {
+      toast.error(
+        formatFriendlyError(err, "Không thể cập nhật trạng thái đánh giá."),
       );
-    } catch (err: any) {
-      toast.error(err?.message || "Không thể cập nhật danh sách rút gọn.");
     } finally {
       setSavingReview(false);
     }
@@ -180,20 +349,22 @@ export function ReportContent({
 
   const handleSaveHrReview = async () => {
     if (!effectiveSessionId) return;
+    const prevOverride = session?.review?.override_score ?? null;
     setSavingReview(true);
     try {
       const parsedOverride =
         overrideScore.trim() !== ""
           ? Math.max(0, Math.min(100, Number(overrideScore)))
           : null;
+      const safeOverride =
+        parsedOverride !== null && !Number.isNaN(parsedOverride)
+          ? parsedOverride
+          : null;
       const updated = await updateSessionReview(effectiveSessionId, {
-        shortlisted,
+        shortlisted: decision === "shortlisted",
         decision,
         hr_notes: hrNotes,
-        override_score:
-          parsedOverride !== null && !Number.isNaN(parsedOverride)
-            ? parsedOverride
-            : null,
+        override_score: safeOverride,
         override_reason: overrideReason,
       });
       setShortlisted(Boolean(updated.shortlisted));
@@ -203,9 +374,20 @@ export function ReportContent({
         updated.override_score != null ? String(updated.override_score) : "",
       );
       setOverrideReason(updated.override_reason || "");
-      toast.success("Đã lưu đánh giá và ghi chú tuyển dụng.");
-    } catch (err: any) {
-      toast.error(err?.message || "Không thể lưu ghi chú tuyển dụng.");
+      setSession((prev) => (prev ? { ...prev, review: updated } : prev));
+      invalidateSessionsCache();
+      onReviewUpdated?.(updated);
+
+      const overrideChanged = (updated.override_score ?? null) !== prevOverride;
+      if (updated.decision !== "pending" && overrideChanged) {
+        await notifyCandidateDecision(
+          updated.decision,
+          updated.override_score ?? null,
+        );
+      }
+      toast.success("Đã lưu ghi chú.");
+    } catch (err: unknown) {
+      toast.error(formatFriendlyError(err, "Không thể lưu ghi chú."));
     } finally {
       setSavingReview(false);
     }
@@ -228,45 +410,147 @@ export function ReportContent({
     ? `${evalData.jobTitle} · ${companyName}`
     : evalData.jobTitle;
 
+  const renderDecisionIcon = (value: InterviewReview["decision"]) => {
+    if (value === "shortlisted") {
+      return (
+        <Star className="h-3.5 w-3.5 shrink-0 fill-amber-500 text-amber-500" />
+      );
+    }
+    if (value === "interview_next" || value === "hired") {
+      return <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />;
+    }
+    if (value === "rejected") {
+      return <XCircle className="h-3.5 w-3.5 shrink-0 text-red-600" />;
+    }
+    return <Clock3 className="h-3.5 w-3.5 shrink-0 text-zinc-500" />;
+  };
+
+  const decisionSelect = (compact = false) => (
+    <Select
+      value={decision}
+      disabled={savingReview}
+      onValueChange={(v) =>
+        void handleSelectDecision(v as InterviewReview["decision"])
+      }
+    >
+      <SelectTrigger
+        aria-label="Quyết định tuyển dụng"
+        className={`w-auto min-w-[152px] gap-1.5 rounded-full font-medium shadow-none transition-colors ${
+          compact ? "h-8 px-3 text-xs" : "h-9 px-3.5 text-[13px]"
+        } ${DECISION_SELECT_STYLES[decision]}`}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="end">
+        {PRIMARY_HR_DECISION_OPTIONS.map((opt) => (
+          <SelectItem key={opt.value} value={opt.value}>
+            <span className="inline-flex items-center gap-2">
+              {renderDecisionIcon(opt.value)}
+              <span>{opt.label}</span>
+            </span>
+          </SelectItem>
+        ))}
+        {decision === "hired" && (
+          <SelectItem value="hired">
+            <span className="inline-flex items-center gap-2">
+              {renderDecisionIcon("hired")}
+              <span>{getHrDecisionLabel("hired")}</span>
+            </span>
+          </SelectItem>
+        )}
+      </SelectContent>
+    </Select>
+  );
+
   return (
     <>
-      <PageHeader
-        title={candidateView ? "Kết quả của tôi" : evalData.candidateName}
-        description={
-          candidateView
-            ? `${evalData.candidateName ? `${evalData.candidateName} · ` : ""}${jobLabel}`
-            : jobLabel
-        }
-        backButton={onBack ? { onClick: onBack, label: "Quay lại" } : undefined}
-        showNotifications={false}
-        action={
-          <div className="flex items-center gap-2.5">
-            <Button variant="outline" size="lg" onClick={() => window.print()}>
-              <ArrowDownToLine /> Tải PDF
-            </Button>
-            {!candidateView && effectiveSessionId && (
+      {embedded ? (
+        <div className="sticky top-0 z-10 mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-zinc-200 bg-white/95 px-4 py-3 shadow-xs backdrop-blur">
+          <div className="min-w-0">
+            <h2 className="m-0 truncate text-[16px] font-bold tracking-tight text-zinc-950">
+              {evalData.candidateName}
+            </h2>
+            <p className="m-0 mt-0.5 truncate text-xs text-zinc-500">
+              {session?.candidate_email
+                ? `${session.candidate_email} · ${jobLabel}`
+                : jobLabel}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            {!candidateView && effectiveSessionId && decisionSelect(true)}
+            {fullReportPath && (
               <Button
-                size="lg"
-                variant={shortlisted ? "secondary" : "default"}
-                disabled={savingReview}
-                onClick={handleToggleShortlist}
-                className={
-                  shortlisted
-                    ? "border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                    : undefined
-                }
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1 rounded-full text-xs"
+                onClick={() => navigate(fullReportPath)}
               >
-                <Star
-                  className={
-                    shortlisted ? "fill-amber-500 text-amber-500" : undefined
-                  }
-                />
-                {shortlisted ? "Trong danh sách rút gọn" : "Đưa vào danh sách rút gọn"}
+                <ExternalLink className="h-3.5 w-3.5" /> Toàn màn hình
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1 rounded-full text-xs"
+              onClick={() => window.print()}
+              title="In / Tải PDF"
+            >
+              <ArrowDownToLine className="h-3.5 w-3.5" /> PDF
+            </Button>
+            {onNextCandidate && (
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                className="h-8 gap-1 rounded-full text-xs"
+                onClick={onNextCandidate}
+              >
+                Tiếp theo <ChevronRight className="h-3.5 w-3.5" />
               </Button>
             )}
           </div>
-        }
-      />
+        </div>
+      ) : (
+        <PageHeader
+          title={candidateView ? "Kết quả của tôi" : evalData.candidateName}
+          description={
+            candidateView
+              ? `${evalData.candidateName ? `${evalData.candidateName} · ` : ""}${jobLabel}`
+              : jobLabel
+          }
+          backButton={
+            onBack ? { onClick: onBack, label: "Quay lại" } : undefined
+          }
+          showNotifications={false}
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              {!candidateView && effectiveSessionId && decisionSelect(false)}
+              {!candidateView && evalData.jobTitle && (
+                <Button
+                  variant="outline"
+                  size="lg"
+                  onClick={() =>
+                    navigate(
+                      `${basePath}/candidates?job=${encodeURIComponent(evalData.jobTitle)}${shortlisted ? "&tab=shortlisted" : ""}`,
+                    )
+                  }
+                >
+                  <Users /> Ứng viên vị trí này
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="lg"
+                onClick={() => window.print()}
+              >
+                <ArrowDownToLine /> Tải PDF
+              </Button>
+            </div>
+          }
+        />
+      )}
 
       <div className="mb-6">
         <Tabs value={tab} onValueChange={setTab}>
@@ -286,14 +570,14 @@ export function ReportContent({
         <Overview
           session={session}
           candidateView={candidateView}
-          decision={decision}
-          onDecisionChange={setDecision}
           hrNotes={hrNotes}
           onHrNotesChange={setHrNotes}
           overrideScore={overrideScore}
           onOverrideScoreChange={setOverrideScore}
           overrideReason={overrideReason}
           onOverrideReasonChange={setOverrideReason}
+          showOverrideEditor={showOverrideEditor}
+          onToggleOverrideEditor={() => setShowOverrideEditor((v) => !v)}
           savingReview={savingReview}
           onSaveReview={handleSaveHrReview}
         />
@@ -309,27 +593,27 @@ export function ReportContent({
 function Overview({
   session,
   candidateView,
-  decision,
-  onDecisionChange,
   hrNotes,
   onHrNotesChange,
   overrideScore,
   onOverrideScoreChange,
   overrideReason,
   onOverrideReasonChange,
+  showOverrideEditor,
+  onToggleOverrideEditor,
   savingReview,
   onSaveReview,
 }: {
   session?: InterviewSession | null;
   candidateView: boolean;
-  decision: InterviewReview["decision"];
-  onDecisionChange: (val: InterviewReview["decision"]) => void;
   hrNotes: string;
   onHrNotesChange: (val: string) => void;
   overrideScore: string;
   onOverrideScoreChange: (val: string) => void;
   overrideReason: string;
   onOverrideReasonChange: (val: string) => void;
+  showOverrideEditor: boolean;
+  onToggleOverrideEditor: () => void;
   savingReview: boolean;
   onSaveReview: () => void;
 }) {
@@ -369,6 +653,20 @@ function Overview({
         ? "border-amber-200 bg-amber-50 text-amber-700"
         : "border-red-200 bg-red-50 text-red-700";
 
+  const candidateDecision = currentSession?.review?.decision;
+  const isScoreOverridden =
+    hrOverrideScore != null &&
+    Math.round(hrOverrideScore) !== evalData.overallScore;
+  const candidateNotice =
+    candidateView && candidateDecision && candidateDecision !== "pending"
+      ? buildCandidateDecisionNotice(
+          candidateDecision,
+          evalData.jobTitle,
+          hrOverrideScore ?? null,
+          evalData.overallScore,
+        )
+      : null;
+
   return (
     <div className="space-y-5">
       {/* Score Hero */}
@@ -390,12 +688,31 @@ function Overview({
               <h2 className="m-0 text-xl font-bold text-zinc-950">
                 {evalData.levelText}
               </h2>
-              {hrOverrideScore != null && (
+              {isScoreOverridden && (
                 <Badge variant="secondary" className="text-xs">
                   Điểm HR điều chỉnh (AI: {evalData.overallScore})
                 </Badge>
               )}
             </div>
+            {/* Candidate-facing HR Decision Feedback (inline inside Score Hero, NEVER exposes hr_notes) */}
+            {candidateNotice && candidateDecision && (
+              <div
+                className={`flex flex-wrap items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${CANDIDATE_BANNER_STYLES[candidateDecision]}`}
+              >
+                <Badge
+                  variant={getHrDecisionTone(candidateDecision)}
+                  className="rounded-full text-[11px]"
+                >
+                  {getHrDecisionLabel(candidateDecision)}
+                </Badge>
+                <span>
+                  <span className="font-semibold">
+                    Phản hồi từ Nhà tuyển dụng:{" "}
+                  </span>
+                  {candidateNotice.inlineMessage}
+                </span>
+              </div>
+            )}
             <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-900">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
               <div>
@@ -561,71 +878,92 @@ function Overview({
         </Card>
       </div>
 
-      {/* HR Decision & Notes Panel (Admin / Recruiter only) */}
+      {/* Internal HR Notes & Collapsible Score Override (Admin / Recruiter only) */}
       {!candidateView && currentSession?.session_id && (
         <Card className="rounded-2xl border border-zinc-200 bg-white p-6">
-          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
             <div>
               <h3 className="m-0 text-base font-bold text-zinc-950">
-                Đánh giá & Ghi chú của Nhà tuyển dụng
+                Ghi chú của Nhà tuyển dụng
               </h3>
+              <p className="m-0 mt-0.5 text-xs text-zinc-500">
+                Chỉ hiển thị với Nhà tuyển dụng và Quản trị viên, không hiển thị
+                cho ứng viên.
+              </p>
             </div>
-            <div className="w-full sm:w-64">
-              <Select
-                value={decision}
-                onValueChange={(v) =>
-                  onDecisionChange(v as InterviewReview["decision"])
-                }
-              >
-                <SelectTrigger className="h-9 bg-white text-xs">
-                  <SelectValue placeholder="Chọn quyết định" />
-                </SelectTrigger>
-                <SelectContent>
-                  {DECISION_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <button
+              type="button"
+              onClick={onToggleOverrideEditor}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-500" />
+              <span>
+                {overrideScore.trim() !== ""
+                  ? `Điểm điều chỉnh: ${overrideScore}/100`
+                  : "Điều chỉnh điểm AI"}
+              </span>
+              {showOverrideEditor ? (
+                <ChevronUp className="h-3.5 w-3.5 text-zinc-400" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
+              )}
+            </button>
           </div>
 
-          <div className="mb-3 grid gap-3 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700">
-                Điều chỉnh điểm (0–100, tùy chọn)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                step={0.5}
-                value={overrideScore}
-                onChange={(e) => onOverrideScoreChange(e.target.value)}
-                placeholder="Để trống = dùng điểm AI"
-                className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
-              />
+          {showOverrideEditor && (
+            <div className="mb-4 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">
+                    Điểm điều chỉnh (0–100)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={0.5}
+                    value={overrideScore}
+                    onChange={(e) => onOverrideScoreChange(e.target.value)}
+                    placeholder="Để trống = dùng điểm AI"
+                    className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">
+                    Lý do điều chỉnh
+                  </label>
+                  <input
+                    type="text"
+                    value={overrideReason}
+                    onChange={(e) => onOverrideReasonChange(e.target.value)}
+                    placeholder="Ví dụ: Ứng viên trả lời đúng ý nhưng nhận diện giọng nói bị nhầm thuật ngữ..."
+                    className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+              {(overrideScore.trim() !== "" ||
+                overrideReason.trim() !== "") && (
+                <div className="mt-2.5 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOverrideScoreChange("");
+                      onOverrideReasonChange("");
+                    }}
+                    className="cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-zinc-500 hover:text-zinc-900 hover:underline"
+                  >
+                    Đặt lại về điểm AI
+                  </button>
+                </div>
+              )}
             </div>
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-zinc-700">
-                Lý do điều chỉnh điểm
-              </label>
-              <input
-                type="text"
-                value={overrideReason}
-                onChange={(e) => onOverrideReasonChange(e.target.value)}
-                placeholder="Ví dụ: Ứng viên trả lời đúng ý nhưng nhận diện giọng nói bị nhầm thuật ngữ..."
-                className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
-              />
-            </div>
-          </div>
+          )}
 
           <textarea
             rows={3}
             value={hrNotes}
             onChange={(e) => onHrNotesChange(e.target.value)}
-            placeholder="Nhập nhận xét của nhà tuyển dụng về ứng viên, điểm cần hỏi sâu ở vòng sau..."
+            placeholder="Nhập nhận xét nội bộ về ứng viên, điểm cần hỏi sâu ở vòng sau..."
             className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 p-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:bg-white focus:outline-none"
           />
 
@@ -637,7 +975,7 @@ function Overview({
               onClick={onSaveReview}
             >
               <Save className="h-3.5 w-3.5" />
-              {savingReview ? "Đang lưu..." : "Lưu nhận xét HR"}
+              {savingReview ? "Đang lưu..." : "Lưu ghi chú"}
             </Button>
           </div>
         </Card>

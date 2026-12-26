@@ -166,6 +166,26 @@ export async function listNotifications(): Promise<{
   }
 }
 
+export async function createNotification(payload: {
+  user_id?: number;
+  title: string;
+  message: string;
+  category?: string;
+  link?: string;
+}): Promise<NotificationRecord | null> {
+  try {
+    const res = await authFetch(`${API_BASE}/api/v1/notifications`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as NotificationRecord;
+  } catch {
+    return null;
+  }
+}
+
 export async function markNotificationRead(id: number): Promise<void> {
   await authFetch(`${API_BASE}/api/v1/notifications/${id}/read`, {
     method: "POST",

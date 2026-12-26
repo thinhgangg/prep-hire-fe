@@ -80,6 +80,7 @@ import {
 import { BrandLogo } from "@/components/BrandLogo";
 import {
   AppShell,
+  ConfirmDialog,
   FilterToolbar,
   PageHeader,
   ScoreBadge,
@@ -106,6 +107,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
 import { Pagination } from "@/components/ui/pagination";
 import {
   Select,
@@ -160,6 +162,7 @@ import {
   waitForQuestionSpeechSilence,
 } from "./services/ttsApi";
 import {
+  formatFriendlyError,
   getCompetencyLabel,
   getCvBreakdownLabel,
   getGazeDirectionLabel,
@@ -1033,30 +1036,44 @@ export function AnalysisPage({ go }: Props) {
           </Badge>
         }
       />
-      <div className="analysis-layout">
-        <section className="analysis-main">
-          <div className={`ai-orb ${done ? "done" : ""}`}>
-            <FileText />
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <Card className="flex flex-col items-center rounded-2xl border border-zinc-200 bg-white p-8 text-center lg:col-span-8">
+          <div
+            className={`mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border transition-colors ${
+              done
+                ? "border-emerald-200 bg-emerald-50 text-emerald-600"
+                : "border-zinc-200 bg-zinc-50 text-zinc-700"
+            }`}
+          >
+            {done ? (
+              <CheckCircle2 className="h-8 w-8" />
+            ) : (
+              <FileText className="h-8 w-8" />
+            )}
           </div>
-          <h2>
+          <h2 className="m-0 text-xl font-bold tracking-tight text-zinc-950">
             {done
               ? "Câu hỏi đầu tiên đã sẵn sàng"
               : "Đang phân tích hồ sơ ứng viên"}
           </h2>
-          <p>
+          <p className="m-0 mt-2 max-w-xl text-sm leading-relaxed text-zinc-600">
             {done
               ? session?.current_question?.question ||
-                "AI đã tạo bộ câu hỏi cá nhân hóa dựa trên CV và yêu cầu công việc."
-              : "AI đang đọc CV, đối chiếu yêu cầu công việc và xác định những năng lực cần đánh giá."}
+                "AI đã tạo bộ câu hỏi cá nhân hóa dựa trên hồ sơ và yêu cầu công việc."
+              : "AI đang đọc hồ sơ, đối chiếu yêu cầu công việc và xác định những năng lực cần đánh giá."}
           </p>
-          <div className="analysis-progress">
-            <i style={{ width: `${progress}%` }}></i>
+
+          <div className="mt-6 w-full max-w-lg space-y-2">
+            <Progress value={progress} className="h-2 bg-zinc-100" />
+            <div className="flex items-center justify-between text-xs text-zinc-500">
+              <b className="font-semibold text-zinc-900 tabular-nums">
+                {progress}%
+              </b>
+              <span>{done ? "Hoàn tất" : "Đang chuẩn bị giao diện"}</span>
+            </div>
           </div>
-          <span className="progress-label">
-            <b>{progress}%</b>
-            <small>{done ? "Hoàn tất" : "Đang chuẩn bị giao diện"}</small>
-          </span>
-          <div className="analysis-steps">
+
+          <div className="mt-6 grid w-full max-w-xl grid-cols-1 gap-2.5 text-left sm:grid-cols-2">
             {[
               "Phân tích hồ sơ và kinh nghiệm",
               "Đối chiếu mô tả công việc",
@@ -1064,76 +1081,117 @@ export function AnalysisPage({ go }: Props) {
               "Tạo câu hỏi phỏng vấn",
             ].map((x, i) => {
               const threshold = (i + 1) * 25;
+              const isDone = progress >= threshold;
+              const isActive = !isDone && progress >= threshold - 24;
               return (
                 <div
-                  className={
-                    progress >= threshold
-                      ? "done"
-                      : progress >= threshold - 24
-                        ? "active"
-                        : ""
-                  }
                   key={x}
+                  className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 transition-colors ${
+                    isDone
+                      ? "border-emerald-200 bg-emerald-50/50 text-zinc-900"
+                      : isActive
+                        ? "border-zinc-300 bg-zinc-50 text-zinc-900"
+                        : "border-zinc-200 bg-white text-zinc-500"
+                  }`}
                 >
-                  <i>{progress >= threshold ? <Check /> : <Circle />}</i>
-                  <span>
-                    <b>{x}</b>
-                    <small>
-                      {progress >= threshold
+                  <div
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
+                      isDone
+                        ? "bg-emerald-600 text-white"
+                        : isActive
+                          ? "bg-zinc-900 text-white"
+                          : "bg-zinc-100 text-zinc-400"
+                    }`}
+                  >
+                    {isDone ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Circle className="h-2.5 w-2.5" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-[13px] font-medium">{x}</div>
+                    <div className="text-[11px] text-zinc-500">
+                      {isDone
                         ? "Hoàn tất"
-                        : progress >= threshold - 24
+                        : isActive
                           ? "Đang xử lý…"
                           : "Đang chờ"}
-                    </small>
-                  </span>
+                    </div>
+                  </div>
                 </div>
               );
             })}
           </div>
+
           {done && session?.current_question && (
-            <button
-              className="primary analysis-next"
+            <Button
+              size="lg"
+              className="mt-7 h-10 rounded-xl px-6"
               onClick={() => go("device")}
             >
-              Tiếp tục kiểm tra thiết bị <ArrowRight />
-            </button>
+              Tiếp tục kiểm tra thiết bị <ArrowRight className="h-4 w-4" />
+            </Button>
           )}
-        </section>
-        <aside className="analysis-side">
-          <h3>Thông tin phiên</h3>
-          <div className="candidate-summary">
-            <span>AI</span>
-            <div>
-              <b>Phỏng vấn thích ứng</b>
-              <small>
+        </Card>
+
+        <Card className="flex flex-col gap-5 rounded-2xl border border-zinc-200 bg-white p-6 lg:col-span-4">
+          <h3 className="m-0 text-[15px] font-semibold text-zinc-950">
+            Thông tin phiên
+          </h3>
+          <div className="flex items-center gap-3 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-xs font-bold text-white">
+              AI
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-zinc-950">
+                Phỏng vấn thích ứng
+              </div>
+              <div className="text-xs text-zinc-500">
                 {getInterviewStageLabel(
                   session?.current_stage,
                   "Đang chuẩn bị",
                 )}
-              </small>
+              </div>
             </div>
           </div>
-          <dl>
-            <div>
-              <dt>Ngôn ngữ</dt>
-              <dd>{session?.language === "vi" ? "Tiếng Việt" : "Tiếng Anh"}</dd>
-            </div>
-            <div>
-              <dt>Nguồn câu hỏi</dt>
-              <dd>
-                <span>Hồ sơ ứng viên</span>
-                <span>Yêu cầu vị trí</span>
-                <span>Phỏng vấn thích ứng AI</span>
+          <dl className="m-0 divide-y divide-zinc-100 text-sm">
+            <div className="flex items-center justify-between py-3">
+              <dt className="text-zinc-500">Ngôn ngữ</dt>
+              <dd className="m-0 font-medium text-zinc-900">
+                {session?.language === "vi" ? "Tiếng Việt" : "Tiếng Anh"}
               </dd>
             </div>
-            <div>
-              <dt>Cấu trúc dự kiến</dt>
-              <dd>{session?.max_questions || 8} câu hỏi</dd>
+            <div className="py-3">
+              <dt className="mb-2 text-zinc-500">Nguồn câu hỏi</dt>
+              <dd className="m-0 flex flex-wrap gap-1.5">
+                {["Hồ sơ ứng viên", "Yêu cầu vị trí", "Phỏng vấn thích ứng AI"].map(
+                  (src) => (
+                    <Badge
+                      key={src}
+                      variant="secondary"
+                      className="rounded-full text-[11px] font-normal"
+                    >
+                      {src}
+                    </Badge>
+                  ),
+                )}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between py-3">
+              <dt className="text-zinc-500">Cấu trúc dự kiến</dt>
+              <dd className="m-0 font-semibold text-zinc-900 tabular-nums">
+                {session?.max_questions || 8} câu hỏi
+              </dd>
             </div>
           </dl>
-        </aside>
+        </Card>
       </div>
-      {analysis && <CvAnalysisPanel analysis={analysis} />}
+      {analysis && (
+        <div className="mt-5">
+          <CvAnalysisPanel analysis={analysis} />
+        </div>
+      )}
     </Shell>
   );
 }
@@ -2011,6 +2069,11 @@ export function InterviewRoom({ go }: Props) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const [secs, setSecs] = useState(0);
+  const [questionSecs, setQuestionSecs] = useState(0);
+  const [micLevels, setMicLevels] = useState<number[]>([0.2, 0.2, 0.2, 0.2, 0.2]);
+  const [confirmAction, setConfirmAction] = useState<
+    null | "end" | "skip" | "exit"
+  >(null);
 
   const [sttProvider, setSttProvider] = useState<string>("Đang kiểm tra...");
   const [showSttQuickEdit, setShowSttQuickEdit] = useState(false);
@@ -2076,6 +2139,10 @@ export function InterviewRoom({ go }: Props) {
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const meterCtxRef = useRef<AudioContext | null>(null);
+  const meterRafRef = useRef<number | null>(null);
+  const startRecordingRef = useRef<() => void>(() => {});
+  const stopRecordingRef = useRef<() => void>(() => {});
 
   // Check STT backend on mount
   useEffect(() => {
@@ -2088,10 +2155,137 @@ export function InterviewRoom({ go }: Props) {
     });
   }, []);
 
+  const questionTimeLimitSec = Math.max(
+    30,
+    Number(session?.interview_time_limit_sec) || 120,
+  );
+  const formatMmSs = (total: number) =>
+    `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+
   useEffect(() => {
-    const t = setInterval(() => setSecs((s) => s + 1), 1000);
+    setQuestionSecs(0);
+  }, [turnIndex, questionText]);
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      setSecs((s) => s + 1);
+      if (!evaluating && !uploading) {
+        setQuestionSecs((s) => s + 1);
+      }
+    }, 1000);
     return () => clearInterval(t);
-  }, []);
+  }, [evaluating, uploading]);
+
+  // Dedicated lightweight AudioContext for the live 5-bar mic level meter (never shares recorder ctx)
+  useEffect(() => {
+    const stopMeter = () => {
+      if (meterRafRef.current !== null) {
+        cancelAnimationFrame(meterRafRef.current);
+        meterRafRef.current = null;
+      }
+      if (meterCtxRef.current) {
+        try {
+          void meterCtxRef.current.close();
+        } catch {}
+        meterCtxRef.current = null;
+      }
+      setMicLevels([0.2, 0.2, 0.2, 0.2, 0.2]);
+    };
+
+    if (!recording || !streamRef.current) {
+      stopMeter();
+      return;
+    }
+
+    const audioTracks = streamRef.current
+      .getAudioTracks()
+      .filter((t) => t.readyState === "live");
+    const AudioCtxCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (audioTracks.length === 0 || !AudioCtxCtor) {
+      stopMeter();
+      return;
+    }
+
+    try {
+      const ctx = new AudioCtxCtor();
+      meterCtxRef.current = ctx;
+      const src = ctx.createMediaStreamSource(new MediaStream([audioTracks[0]]));
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 64;
+      analyser.smoothingTimeConstant = 0.55;
+      src.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      let lastUpdate = 0;
+
+      const tick = (now: number) => {
+        if (now - lastUpdate >= 60) {
+          lastUpdate = now;
+          analyser.getByteFrequencyData(data);
+          const buckets = [0, 1, 2, 3, 4].map((idx) => {
+            const start = Math.min(data.length - 1, idx * 3 + 1);
+            let sum = 0;
+            let count = 0;
+            for (let j = start; j < Math.min(data.length, start + 3); j++) {
+              sum += data[j];
+              count += 1;
+            }
+            const avg = count > 0 ? sum / count : 0;
+            return Math.min(1, Math.max(0.18, avg / 165));
+          });
+          setMicLevels(buckets);
+        }
+        meterRafRef.current = requestAnimationFrame(tick);
+      };
+      meterRafRef.current = requestAnimationFrame(tick);
+    } catch {
+      stopMeter();
+    }
+
+    return stopMeter;
+  }, [recording]);
+
+  // Space hotkey to start/stop voice answer cleanly (ignored while typing or inside dialogs/buttons)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+      if (showTextInput || confirmAction !== null) return;
+      if (startingRecording || uploading || evaluating) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active) {
+        const tag = active.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          tag === "BUTTON" ||
+          tag === "A" ||
+          active.isContentEditable
+        ) {
+          return;
+        }
+      }
+      e.preventDefault();
+      if (recording) {
+        stopRecordingRef.current();
+      } else {
+        startRecordingRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    recording,
+    showTextInput,
+    confirmAction,
+    startingRecording,
+    uploading,
+    evaluating,
+  ]);
 
   // Tab-switch / focus-loss detection
   useEffect(() => {
@@ -2461,6 +2655,7 @@ export function InterviewRoom({ go }: Props) {
   };
 
   const handleEndInterview = async () => {
+    setConfirmAction(null);
     setEvaluating(true);
     try {
       await finalizeAndUploadSessionVideo();
@@ -2472,10 +2667,23 @@ export function InterviewRoom({ go }: Props) {
     }
   };
 
-  const fmt = `${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`;
+  const handleExitToHome = () => {
+    setConfirmAction(null);
+    cleanupMedia();
+    go("dashboard");
+  };
+
+  const fmt = formatMmSs(questionSecs);
+  const limitFmt = formatMmSs(questionTimeLimitSec);
+  const remainingSec = questionTimeLimitSec - questionSecs;
+  const isTimerWarning = remainingSec <= 15 && remainingSec > 0;
+  const isTimerOvertime = remainingSec <= 0;
 
   // Submit Answer to Model 2 (Scorer) & Advance to Next Question (Model 1)
-  const handleAnswerSubmission = async (answer: string | null) => {
+  const handleAnswerSubmission = async (
+    answer: string | null,
+    statusOverride?: string,
+  ) => {
     if (!sessionId) {
       setError("Chưa có mã phiên phỏng vấn để chấm điểm.");
       return;
@@ -2489,9 +2697,10 @@ export function InterviewRoom({ go }: Props) {
     setEvaluating(true);
     void stopQuestionPlayback();
     setInRoomStatus(
-      answer === null
-        ? "Đang chuyển sang câu tiếp theo..."
-        : "AI đang đánh giá câu trả lời và chuẩn bị câu tiếp theo...",
+      statusOverride ||
+        (answer === null
+          ? "Đang chuyển sang câu tiếp theo..."
+          : "AI đang đánh giá câu trả lời và chuẩn bị câu tiếp theo..."),
     );
     setError("");
     try {
@@ -2560,10 +2769,13 @@ export function InterviewRoom({ go }: Props) {
         setTextAnswer("");
         setShowTextInput(false);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Answer evaluation error:", err);
       setError(
-        err.message || "Không thể chấm điểm câu trả lời. Vui lòng thử lại.",
+        formatFriendlyError(
+          err,
+          "Không thể chấm điểm câu trả lời. Vui lòng thử lại.",
+        ),
       );
     } finally {
       setEvaluating(false);
@@ -2581,15 +2793,17 @@ export function InterviewRoom({ go }: Props) {
       if (!isMountedRef.current) return;
 
       // 1. Get live audio tracks from existing stream, or request new audio stream
+      const wasMicMuted = !mic;
       let audioStream: MediaStream | null = null;
       const liveAudioTracks = streamRef.current
         ?.getAudioTracks()
         .filter((t) => t.readyState === "live");
 
       if (liveAudioTracks && liveAudioTracks.length > 0) {
-        // Ensure unmuted
+        // Ensure unmuted so candidate never accidentally records silence
         liveAudioTracks.forEach((t) => (t.enabled = true));
         setMic(true);
+        sessionStorage.setItem("interview_mic_enabled", "true");
         audioStream = new MediaStream(liveAudioTracks);
       } else {
         const newAudioStream = await navigator.mediaDevices.getUserMedia({
@@ -2602,6 +2816,7 @@ export function InterviewRoom({ go }: Props) {
         audioStream = newAudioStream;
         sessionVideoRecorder.attachAudioStream(newAudioStream);
         setMic(true);
+        sessionStorage.setItem("interview_mic_enabled", "true");
         if (streamRef.current) {
           newAudioStream
             .getAudioTracks()
@@ -2609,6 +2824,15 @@ export function InterviewRoom({ go }: Props) {
         } else {
           streamRef.current = newAudioStream;
         }
+      }
+
+      if (wasMicMuted) {
+        setInRoomStatus("Đã tự động bật micro để ghi âm câu trả lời");
+        window.setTimeout(() => {
+          setInRoomStatus((cur) =>
+            cur === "Đã tự động bật micro để ghi âm câu trả lời" ? "" : cur,
+          );
+        }, 2500);
       }
 
       if (!audioStream || audioStream.getAudioTracks().length === 0) {
@@ -2689,14 +2913,22 @@ export function InterviewRoom({ go }: Props) {
             return;
           }
           sessionStorage.removeItem(STT_JOB_STORAGE_KEY);
-          await handleAnswerSubmission(recognizedText);
-        } catch (reason: any) {
+          const preview =
+            recognizedText.length > 72
+              ? `${recognizedText.slice(0, 72)}…`
+              : recognizedText;
+          await handleAnswerSubmission(
+            recognizedText,
+            `Đã ghi nhận: "${preview}" · AI đang chấm điểm...`,
+          );
+        } catch (reason: unknown) {
           if (recorderRef.current !== recorder) return;
           console.error("Recording/STT error:", reason);
           setError(
-            reason instanceof Error
-              ? reason.message
-              : "Lỗi xử lý âm thanh. Bạn có thể thử lại hoặc gõ văn bản.",
+            formatFriendlyError(
+              reason,
+              "Lỗi xử lý âm thanh. Bạn có thể thử lại hoặc gõ văn bản.",
+            ),
           );
         } finally {
           if (recorderRef.current === recorder) {
@@ -2715,13 +2947,14 @@ export function InterviewRoom({ go }: Props) {
         recorder.start();
       }
       setRecording(true);
-    } catch (reason: any) {
+    } catch (reason: unknown) {
       recorderRef.current = null;
       console.error("startRecording error:", reason);
       setError(
-        reason instanceof Error
-          ? reason.message
-          : "Không thể kích hoạt ghi âm. Hãy kiểm tra microphone.",
+        formatFriendlyError(
+          reason,
+          "Không thể kích hoạt ghi âm. Hãy kiểm tra microphone.",
+        ),
       );
     } finally {
       setStartingRecording(false);
@@ -2739,6 +2972,12 @@ export function InterviewRoom({ go }: Props) {
       setUploading(true);
     }
   };
+
+  startRecordingRef.current = () => {
+    if (showTextInput) setShowTextInput(false);
+    void startRecording();
+  };
+  stopRecordingRef.current = stopRecording;
 
   if (!sessionId || !questionText) {
     return (
@@ -2784,7 +3023,7 @@ export function InterviewRoom({ go }: Props) {
           <button
             type="button"
             className="room-logo-btn"
-            onClick={() => go("dashboard")}
+            onClick={() => setConfirmAction("exit")}
           >
             <BrandLogo size="sm" />
           </button>
@@ -2817,9 +3056,30 @@ export function InterviewRoom({ go }: Props) {
           </span>
         </div>
 
-        <div className={`room-header-timer ${recording ? "is-recording" : ""}`}>
+        <div
+          className={`room-header-timer ${
+            recording
+              ? isTimerOvertime
+                ? "is-overtime"
+                : isTimerWarning
+                  ? "is-warning"
+                  : "is-recording"
+              : isTimerOvertime
+                ? "is-overtime"
+                : isTimerWarning
+                  ? "is-warning"
+                  : ""
+          }`}
+          title={`Thời gian gợi ý cho câu hỏi này: ${limitFmt} (Tổng phiên: ${formatMmSs(secs)})`}
+        >
           <span className="room-timer-dot" />
-          <span>{fmt}</span>
+          <span>
+            {fmt}
+            <span className="room-timer-limit"> / {limitFmt}</span>
+          </span>
+          {isTimerOvertime && (
+            <span className="room-timer-hint">Quá thời gian gợi ý</span>
+          )}
         </div>
       </header>
 
@@ -2904,11 +3164,16 @@ export function InterviewRoom({ go }: Props) {
             </div>
           )}
 
-          {/* Top-right subtle REC pill when recording */}
+          {/* Top-right subtle REC pill with live mic meter when recording */}
           {recording && (
             <div className="room-rec-indicator">
               <span className="room-rec-dot" />
               <span>Đang ghi âm</span>
+              <span className="room-mic-meter text-emerald-400" aria-hidden="true">
+                {micLevels.map((lvl, idx) => (
+                  <i key={idx} style={{ height: `${Math.round(lvl * 13)}px` }} />
+                ))}
+              </span>
             </div>
           )}
 
@@ -2994,7 +3259,10 @@ export function InterviewRoom({ go }: Props) {
         {showTextInput && (
           <section className="room-composer">
             <div className="room-composer-head">
-              <label htmlFor="room-text-answer">Trả lời bằng văn bản</label>
+              <div className="flex items-center gap-2.5">
+                <label htmlFor="room-text-answer">Trả lời bằng văn bản</label>
+                <span className="room-composer-hint">Ctrl + Enter để gửi</span>
+              </div>
               <button
                 type="button"
                 className="room-composer-close"
@@ -3010,6 +3278,17 @@ export function InterviewRoom({ go }: Props) {
                 rows={3}
                 value={textAnswer}
                 onChange={(e) => setTextAnswer(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    (e.ctrlKey || e.metaKey) &&
+                    e.key === "Enter" &&
+                    !evaluating &&
+                    textAnswer.trim().length >= 5
+                  ) {
+                    e.preventDefault();
+                    void handleAnswerSubmission(textAnswer);
+                  }
+                }}
                 placeholder="Nhập câu trả lời của bạn tại đây..."
                 className="room-composer-input"
               />
@@ -3033,7 +3312,7 @@ export function InterviewRoom({ go }: Props) {
             type="button"
             className="room-dock-ghost"
             disabled={startingRecording || uploading || evaluating}
-            onClick={() => handleAnswerSubmission(null)}
+            onClick={() => setConfirmAction("skip")}
           >
             <SkipForward size={15} />
             <span>Bỏ qua câu này</span>
@@ -3081,6 +3360,9 @@ export function InterviewRoom({ go }: Props) {
                     ? "Đang xử lý…"
                     : "Bắt đầu trả lời"}
               </span>
+              {!startingRecording && !uploading && !evaluating && (
+                <kbd className="room-kbd">Space</kbd>
+              )}
             </button>
           ) : (
             <button
@@ -3090,6 +3372,12 @@ export function InterviewRoom({ go }: Props) {
             >
               <Square size={15} />
               <span>Hoàn thành câu trả lời</span>
+              <span className="room-mic-meter" aria-hidden="true">
+                {micLevels.map((lvl, idx) => (
+                  <i key={idx} style={{ height: `${Math.round(lvl * 14)}px` }} />
+                ))}
+              </span>
+              <kbd className="room-kbd">Space</kbd>
             </button>
           )}
 
@@ -3110,13 +3398,65 @@ export function InterviewRoom({ go }: Props) {
             type="button"
             className="room-dock-end"
             disabled={startingRecording || uploading || evaluating}
-            onClick={handleEndInterview}
+            onClick={() => setConfirmAction("end")}
           >
             <X size={15} />
             <span>Kết thúc</span>
           </button>
         </div>
       </footer>
+
+      <ConfirmDialog
+        open={confirmAction === "end"}
+        onOpenChange={(open) => {
+          if (!open) setConfirmAction(null);
+        }}
+        title="Kết thúc buổi phỏng vấn?"
+        description={
+          <>
+            Bạn đang ở câu{" "}
+            <b className="font-semibold text-zinc-900">
+              {turnIndex + 1}/{totalQuestions}
+            </b>
+            . Hệ thống sẽ chốt kết quả đánh giá dựa trên các câu bạn đã trả lời
+            và chuyển sang báo cáo.
+          </>
+        }
+        confirmLabel="Kết thúc & Xem báo cáo"
+        cancelLabel="Tiếp tục phỏng vấn"
+        variant="destructive"
+        loading={evaluating}
+        onConfirm={handleEndInterview}
+      />
+
+      <ConfirmDialog
+        open={confirmAction === "skip"}
+        onOpenChange={(open) => {
+          if (!open) setConfirmAction(null);
+        }}
+        title="Bỏ qua câu hỏi này?"
+        description="Câu hỏi bị bỏ qua sẽ không có dữ liệu đánh giá (tính 0 điểm cho câu này) và hệ thống sẽ chuyển ngay sang câu tiếp theo."
+        confirmLabel="Bỏ qua câu này"
+        cancelLabel="Quay lại trả lời"
+        variant="destructive"
+        onConfirm={() => {
+          setConfirmAction(null);
+          void handleAnswerSubmission(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmAction === "exit"}
+        onOpenChange={(open) => {
+          if (!open) setConfirmAction(null);
+        }}
+        title="Rời khỏi phòng phỏng vấn?"
+        description="Bạn đang trong phiên phỏng vấn. Nếu thoát về trang chính ngay bây giờ, phiên sẽ tạm dừng tại câu hiện tại."
+        confirmLabel="Thoát về trang chính"
+        cancelLabel="Ở lại phỏng vấn"
+        variant="default"
+        onConfirm={handleExitToHome}
+      />
     </div>
   );
 }
@@ -3185,11 +3525,7 @@ export function ProcessingPage({ go }: Props) {
       } catch (reason) {
         if (!cancelled) {
           setAdvancing(false);
-          setError(
-            reason instanceof Error
-              ? reason.message
-              : "Không thể xử lý câu trả lời",
-          );
+          setError(formatFriendlyError(reason, "Không thể xử lý câu trả lời."));
         }
       }
     };
@@ -3218,122 +3554,177 @@ export function ProcessingPage({ go }: Props) {
     ["Nội dung trả lời sẵn sàng", ["completed"]],
   ] as const;
   return (
-    <div className="processing-page">
-      <header>
-        <button className="sub-logo" onClick={() => go("dashboard")}>
+    <div className="flex min-h-screen flex-col bg-[#f8f9fa]">
+      <header className="flex h-16 items-center border-b border-zinc-200 bg-white px-6">
+        <button
+          type="button"
+          className="border-0 bg-transparent p-0 cursor-pointer"
+          onClick={() => go("dashboard")}
+        >
           <BrandLogo size="sm" />
         </button>
       </header>
-      <main>
-        <div className="process-orbit">
-          <div>
-            <Activity />
-          </div>
-          <i></i>
-          <i></i>
-          <i></i>
-        </div>
-        <span className="pill">
-          <Activity />{" "}
-          {failed
-            ? "XỬ LÝ GẶP LỖI"
-            : done
-              ? "ĐÃ HOÀN TẤT"
-              : advancing
-                ? "AI ĐANG TẠO CÂU TIẾP THEO"
-                : "ĐANG PHÂN TÍCH GIỌNG NÓI"}
-        </span>
-        <h1>
-          {failed
-            ? "Không thể xử lý câu trả lời"
-            : done
-              ? "Câu trả lời đã được xử lý"
-              : advancing
-                ? "Đang phân tích câu trả lời"
-                : "Đang chuyển giọng nói thành văn bản"}
-        </h1>
-        <p>
-          {error ||
-            (advancing
-              ? "AI đang phân tích câu trả lời để tạo câu hỏi phỏng vấn phù hợp tiếp theo."
-              : "Hệ thống đang nhận diện giọng nói và chuẩn hóa thuật ngữ chuyên ngành.")}
-        </p>
-        <div className="process-progress">
-          <span>
-            <i style={{ width: `${value}%` }}></i>
-          </span>
-          <b>{value}%</b>
-        </div>
-        <div className="stt-timing">
-          <div>
-            <small>THỜI GIAN NHẬN DIỆN</small>
-            <b>
-              {job?.result?.inference_ms != null
-                ? `${(job.result.inference_ms / 1000).toFixed(2)} giây`
-                : `${(sttElapsedMs / 1000).toFixed(1)} giây`}
-            </b>
-          </div>
-          <div>
-            <small>TỔNG THỜI GIAN XỬ LÝ</small>
-            <b>
-              {job?.result
-                ? `${(job.result.latency_ms / 1000).toFixed(2)} giây`
-                : "Đang đo…"}
-            </b>
-          </div>
-        </div>
-        <div className="process-steps">
-          {stages.map(([label, activeStages], i) => {
-            const active = job
-              ? activeStages.includes(job.stage as never)
-              : false;
-            const complete =
-              done ||
-              Boolean(job && stages[i + 1]?.[1].includes(job.stage as never));
-            return (
-              <div
-                className={complete ? "done" : active ? "current" : ""}
-                key={label}
-              >
-                <i>
-                  {complete ? <Check /> : active ? <Activity /> : <Circle />}
-                </i>
-                <span>
-                  <b>{label}</b>
-                  <small>
-                    {complete
-                      ? "Hoàn tất"
-                      : active
-                        ? "Đang xử lý…"
-                        : "Đang chờ"}
-                  </small>
-                </span>
-              </div>
-            );
-          })}
-        </div>
-        {done && (
-          <button
-            className="primary process-done"
-            onClick={() =>
-              go(nextSession?.current_question ? "room" : "report")
-            }
+
+      <main className="mx-auto flex w-full max-w-2xl flex-1 items-center justify-center px-4 py-10">
+        <Card className="w-full rounded-2xl border border-zinc-200 bg-white p-8 text-center shadow-xs">
+          <div
+            className={`mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border ${
+              failed
+                ? "border-red-200 bg-red-50 text-red-600"
+                : done
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-600"
+                  : "border-zinc-200 bg-zinc-50 text-zinc-700"
+            }`}
           >
-            {nextSession?.current_question
-              ? "Câu hỏi tiếp theo"
-              : "Xem báo cáo đánh giá"}{" "}
-            <ArrowRight />
-          </button>
-        )}
-        {failed && (
-          <button className="primary process-done" onClick={() => go("room")}>
-            Quay lại phòng phỏng vấn <ArrowLeft />
-          </button>
-        )}
-        <small>
-          Lần khởi động đầu tiên có thể mất thêm vài giây. Vui lòng giữ nguyên
-          trang này.
-        </small>
+            <Activity
+              className={`h-7 w-7 ${!failed && !done ? "animate-pulse" : ""}`}
+            />
+          </div>
+
+          <Badge
+            variant={failed ? "destructive" : done ? "success" : "secondary"}
+            className="rounded-full px-3 py-1 text-[11px] font-semibold"
+          >
+            {failed
+              ? "XỬ LÝ GẶP LỖI"
+              : done
+                ? "ĐÃ HOÀN TẤT"
+                : advancing
+                  ? "AI ĐANG TẠO CÂU TIẾP THEO"
+                  : "ĐANG PHÂN TÍCH GIỌNG NÓI"}
+          </Badge>
+
+          <h1 className="m-0 mt-4 text-2xl font-bold tracking-tight text-zinc-950">
+            {failed
+              ? "Không thể xử lý câu trả lời"
+              : done
+                ? "Câu trả lời đã được xử lý"
+                : advancing
+                  ? "Đang phân tích câu trả lời"
+                  : "Đang chuyển giọng nói thành văn bản"}
+          </h1>
+          <p className="m-0 mx-auto mt-2 max-w-md text-sm leading-relaxed text-zinc-600">
+            {error ||
+              (advancing
+                ? "AI đang phân tích câu trả lời để tạo câu hỏi phỏng vấn phù hợp tiếp theo."
+                : "Hệ thống đang nhận diện giọng nói và chuẩn hóa thuật ngữ chuyên ngành.")}
+          </p>
+
+          <div className="mt-6 space-y-2">
+            <Progress value={value} className="h-2 bg-zinc-100" />
+            <div className="flex items-center justify-between text-xs text-zinc-500">
+              <span>Tiến độ xử lý</span>
+              <b className="font-semibold text-zinc-900 tabular-nums">{value}%</b>
+            </div>
+          </div>
+
+          <div className="mt-5 grid grid-cols-2 gap-3 text-left">
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                Thời gian nhận diện
+              </div>
+              <div className="mt-1 text-base font-bold text-zinc-950 tabular-nums">
+                {job?.result?.inference_ms != null
+                  ? `${(job.result.inference_ms / 1000).toFixed(2)} giây`
+                  : `${(sttElapsedMs / 1000).toFixed(1)} giây`}
+              </div>
+            </div>
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                Tổng thời gian xử lý
+              </div>
+              <div className="mt-1 text-base font-bold text-zinc-950 tabular-nums">
+                {job?.result
+                  ? `${(job.result.latency_ms / 1000).toFixed(2)} giây`
+                  : "Đang đo…"}
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-5 grid grid-cols-1 gap-2.5 text-left sm:grid-cols-2">
+            {stages.map(([label, activeStages], i) => {
+              const active = job
+                ? activeStages.includes(job.stage as never)
+                : false;
+              const complete =
+                done ||
+                Boolean(job && stages[i + 1]?.[1].includes(job.stage as never));
+              return (
+                <div
+                  key={label}
+                  className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 ${
+                    complete
+                      ? "border-emerald-200 bg-emerald-50/50 text-zinc-900"
+                      : active
+                        ? "border-zinc-300 bg-zinc-50 text-zinc-900"
+                        : "border-zinc-200 bg-white text-zinc-500"
+                  }`}
+                >
+                  <div
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
+                      complete
+                        ? "bg-emerald-600 text-white"
+                        : active
+                          ? "bg-zinc-900 text-white"
+                          : "bg-zinc-100 text-zinc-400"
+                    }`}
+                  >
+                    {complete ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : active ? (
+                      <Activity className="h-3.5 w-3.5" />
+                    ) : (
+                      <Circle className="h-2.5 w-2.5" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-[13px] font-medium">
+                      {label}
+                    </div>
+                    <div className="text-[11px] text-zinc-500">
+                      {complete
+                        ? "Hoàn tất"
+                        : active
+                          ? "Đang xử lý…"
+                          : "Đang chờ"}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mt-6 flex justify-center">
+            {done && (
+              <Button
+                size="lg"
+                className="h-10 rounded-xl px-6"
+                onClick={() =>
+                  go(nextSession?.current_question ? "room" : "report")
+                }
+              >
+                {nextSession?.current_question
+                  ? "Câu hỏi tiếp theo"
+                  : "Xem báo cáo đánh giá"}{" "}
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            )}
+            {failed && (
+              <Button
+                size="lg"
+                className="h-10 rounded-xl px-6"
+                onClick={() => go("room")}
+              >
+                <ArrowLeft className="h-4 w-4" /> Quay lại phòng phỏng vấn
+              </Button>
+            )}
+          </div>
+
+          <p className="m-0 mt-4 text-xs text-zinc-400">
+            Lần khởi động đầu tiên có thể mất thêm vài giây. Vui lòng giữ nguyên
+            trang này.
+          </p>
+        </Card>
       </main>
     </div>
   );

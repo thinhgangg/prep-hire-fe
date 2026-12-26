@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildAverageCompetencies,
+  buildHiringPipelineData,
   buildQualityDonutData,
   buildScoreHistogramData,
+  buildSkillRadarData,
   buildUserScoreProgressData,
   fillMissingDates,
+  getEffectiveSessionScore,
   getScoreMeta,
   getScoreThresholdColor,
   getScoreTier,
+  getTopAndWeakestCompetency,
   type EvaluatedSessionItem,
 } from "@/utils/dashboardMetrics";
 import {
@@ -175,5 +180,159 @@ describe("dashboardMetrics utilities", () => {
         job_profile_json: { title: "Uploaded JD" },
       }),
     ).toBe("JD ứng viên tự tải lên");
+  });
+
+  it("builds 5-axis skill radar data and maps short competency labels", () => {
+    const radar = buildSkillRadarData([
+      { label: "Kiến thức chuyên môn & Nền tảng", score: 82 },
+      { label: "Kỹ năng giải quyết vấn đề & Tư duy", score: 74 },
+      { label: "Kinh nghiệm thực chiến & Dự án", score: 68 },
+      { label: "Kỹ năng giao tiếp & Trình bày", score: 90 },
+      { label: "Độ phù hợp công việc & Nhất quán", score: 77 },
+      { label: "Nhóm thứ 6 (bỏ qua)", score: 50 },
+    ]);
+    expect(radar).toHaveLength(5);
+    expect(radar.map((p) => p.skill)).toEqual([
+      "Chuyên môn",
+      "Giải quyết VĐ",
+      "Kinh nghiệm",
+      "Giao tiếp",
+      "Phù hợp vị trí",
+    ]);
+    expect(radar[4]).toMatchObject({
+      score: 77,
+      fullMark: 100,
+    });
+  });
+
+  it("identifies the true strongest and weakest competency instead of index 0", () => {
+    const res = getTopAndWeakestCompetency([
+      { label: "Kiến thức chuyên môn & Nền tảng", score: 70 },
+      { label: "Kỹ năng giải quyết vấn đề & Tư duy", score: 45 },
+      { label: "Kỹ năng giao tiếp & Trình bày", score: 92 },
+    ]);
+    expect(res.strongest).toMatchObject({
+      shortLabel: "Giao tiếp",
+      score: 92,
+    });
+    expect(res.weakest).toMatchObject({
+      shortLabel: "Giải quyết VĐ",
+      score: 45,
+    });
+    expect(getTopAndWeakestCompetency([])).toEqual({
+      strongest: null,
+      weakest: null,
+    });
+  });
+
+  it("averages competencies across completed sessions only", () => {
+    const s1 = makeEvaluated("s1", 60, true, "2026-11-18");
+    s1.eval.competencies = [
+      { label: "Kiến thức chuyên môn", score: 60 },
+      { label: "Kỹ năng giao tiếp", score: 80 },
+    ];
+    const s2 = makeEvaluated("s2", 80, true, "2026-11-19");
+    s2.eval.competencies = [
+      { label: "Kiến thức chuyên môn", score: 90 },
+      { label: "Kỹ năng giao tiếp", score: 70 },
+    ];
+    const incomplete = makeEvaluated("s3", 10, false, "2026-11-20");
+    incomplete.eval.competencies = [
+      { label: "Kiến thức chuyên môn", score: 10 },
+      { label: "Kỹ năng giao tiếp", score: 10 },
+    ];
+
+    const averages = buildAverageCompetencies([s1, s2, incomplete]);
+    expect(averages).toEqual([
+      {
+        label: "Kiến thức chuyên môn",
+        shortLabel: "Chuyên môn",
+        score: 75,
+        count: 2,
+      },
+      {
+        label: "Kỹ năng giao tiếp",
+        shortLabel: "Giao tiếp",
+        score: 75,
+        count: 2,
+      },
+    ]);
+  });
+
+  it("builds hiring pipeline counts and orders pending reviews newest first", () => {
+    const pOld = makeEvaluated("p-old", 72, true, "2026-11-10");
+    const pNew = makeEvaluated("p-new", 78, true, "2026-11-20");
+    const shortlisted = makeEvaluated("sh", 85, true, "2026-11-15");
+    shortlisted.session.review = {
+      session_id: "sh",
+      shortlisted: true,
+      decision: "shortlisted",
+      updated_at: "2026-11-16T00:00:00Z",
+    };
+    const nextRound = makeEvaluated("nx", 88, true, "2026-11-16");
+    nextRound.session.review = {
+      session_id: "nx",
+      shortlisted: true,
+      decision: "interview_next",
+      updated_at: "2026-11-17T00:00:00Z",
+    };
+    const hired = makeEvaluated("hi", 94, true, "2026-11-17");
+    hired.session.review = {
+      session_id: "hi",
+      shortlisted: true,
+      decision: "hired",
+      updated_at: "2026-11-18T00:00:00Z",
+    };
+    const rejected = makeEvaluated("rj", 40, true, "2026-11-18");
+    rejected.session.review = {
+      session_id: "rj",
+      shortlisted: false,
+      decision: "rejected",
+      updated_at: "2026-11-19T00:00:00Z",
+    };
+    const incomplete = makeEvaluated("inc", 0, false, "2026-11-21");
+
+    const pipeline = buildHiringPipelineData([
+      pOld,
+      shortlisted,
+      nextRound,
+      hired,
+      rejected,
+      pNew,
+      incomplete,
+    ]);
+
+    expect(pipeline.totalCompleted).toBe(6);
+    expect(pipeline.pending).toBe(2);
+    expect(pipeline.shortlisted).toBe(1);
+    expect(pipeline.interview_next).toBe(1);
+    expect(pipeline.hired).toBe(1);
+    expect(pipeline.rejected).toBe(1);
+    expect(pipeline.needsReviewSessions.map((i) => i.session.session_id)).toEqual([
+      "p-new",
+      "p-old",
+    ]);
+  });
+
+  it("prefers review override_score over AI overallScore across score aggregations", () => {
+    const overridden = makeEvaluated("s1", 62, true, "2026-11-20");
+    overridden.session.review = {
+      session_id: "s1",
+      shortlisted: true,
+      decision: "shortlisted",
+      override_score: 88,
+      updated_at: "2026-11-21T00:00:00Z",
+    };
+    const normal = makeEvaluated("s2", 45, true, "2026-11-19");
+
+    expect(getEffectiveSessionScore(overridden)).toBe(88);
+    expect(getEffectiveSessionScore(normal)).toBe(45);
+
+    const hist = buildScoreHistogramData([overridden, normal]);
+    expect(hist.find((b) => b.min === 80 && b.max === 100)?.count).toBe(1);
+    expect(hist.find((b) => b.min === 50 && b.max === 65)?.count).toBe(0);
+
+    const donut = buildQualityDonutData([overridden, normal]);
+    expect(donut.segments.map((s) => s.count)).toEqual([1, 0, 1]);
   });
 });
