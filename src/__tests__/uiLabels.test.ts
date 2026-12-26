@@ -57,9 +57,9 @@ describe("Centralized UI Labels mapping", () => {
     expect(getJobLevelLabel("senior")).toBe("Senior");
     expect(getJobLevelLabel("lead")).toBe("Lead");
 
-    expect(getEmploymentTypeLabel("Full-time")).toBe("Toàn thời gian");
-    expect(getEmploymentTypeLabel("hybrid")).toBe("Kết hợp trực tiếp & từ xa");
-    expect(getEmploymentTypeLabel("onsite")).toBe("Làm việc tại văn phòng");
+    expect(getEmploymentTypeLabel("Full-time")).toBe("Full-time");
+    expect(getEmploymentTypeLabel("hybrid")).toBe("Hybrid");
+    expect(getEmploymentTypeLabel("onsite")).toBe("Onsite");
 
     expect(getSessionStatusLabel("completed")).toBe("Hoàn thành");
     expect(getSessionStatusLabel("in_progress")).toBe("Đang thực hiện");

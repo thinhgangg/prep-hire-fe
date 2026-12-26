@@ -47,9 +47,11 @@ import {
 } from "@/utils/dashboardMetrics";
 import { deduplicateJobSkills } from "@/utils/scoreMeta";
 import {
+  getEmploymentTypeLabel,
   getHrDecisionLabel,
   getHrDecisionTone,
   getJobLevelLabel,
+  matchesVietnameseSearch,
 } from "@/utils/uiLabels";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -653,6 +655,7 @@ export function CandidateJobs() {
   const [query, setQuery] = useState("");
   const [locationFilter, setLocationFilter] = useState("all");
   const [levelFilter, setLevelFilter] = useState("all");
+  const [employmentTypeFilter, setEmploymentTypeFilter] = useState("all");
   const [jobs, setJobs] = useState<any[]>([]);
   const [selectedJob, setSelectedJob] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
@@ -717,6 +720,7 @@ export function CandidateJobs() {
               company: j.company || "Doanh nghiệp Công nghệ",
               location,
               level,
+              employment_type: (j.employment_type || "").trim() || null,
               match: matchPercentage,
               skills: finalSkills,
             };
@@ -759,12 +763,25 @@ export function CandidateJobs() {
     return Array.from(unique.values());
   }, [jobs]);
 
+  const employmentTypeOptions = useMemo(() => {
+    const unique = new Map<string, { value: string; label: string }>();
+    for (const j of jobs) {
+      if (!j.employment_type) continue;
+      const label = getEmploymentTypeLabel(j.employment_type);
+      const key = label.toLowerCase();
+      if (!unique.has(key)) {
+        unique.set(key, { value: key, label });
+      }
+    }
+    return Array.from(unique.values());
+  }, [jobs]);
+
   const filteredJobs = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     return jobs.filter((j) => {
       if (
         locationFilter !== "all" &&
-        !j.location.toLowerCase().includes(locationFilter.toLowerCase())
+        !matchesVietnameseSearch(j.location, locationFilter)
       ) {
         return false;
       }
@@ -774,18 +791,27 @@ export function CandidateJobs() {
       ) {
         return false;
       }
+      if (employmentTypeFilter !== "all") {
+        const jobEmpLabel = j.employment_type
+          ? getEmploymentTypeLabel(j.employment_type).toLowerCase()
+          : "";
+        if (jobEmpLabel !== employmentTypeFilter) return false;
+      }
       if (!q) return true;
       return (
-        j.title.toLowerCase().includes(q) ||
-        j.company.toLowerCase().includes(q) ||
-        j.location.toLowerCase().includes(q) ||
-        j.skills.some((s: string) => s.toLowerCase().includes(q))
+        matchesVietnameseSearch(j.title, q) ||
+        matchesVietnameseSearch(j.company, q) ||
+        matchesVietnameseSearch(j.location, q) ||
+        j.skills.some((s: string) => matchesVietnameseSearch(s, q))
       );
     });
-  }, [jobs, query, locationFilter, levelFilter]);
+  }, [jobs, query, locationFilter, levelFilter, employmentTypeFilter]);
 
   const hasActiveFilter =
-    Boolean(query.trim()) || locationFilter !== "all" || levelFilter !== "all";
+    Boolean(query.trim()) ||
+    locationFilter !== "all" ||
+    levelFilter !== "all" ||
+    employmentTypeFilter !== "all";
 
   const totalPages = Math.max(1, Math.ceil(filteredJobs.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
@@ -865,6 +891,31 @@ export function CandidateJobs() {
           </Select>
         )}
 
+        {employmentTypeOptions.length > 0 && (
+          <Select
+            value={employmentTypeFilter}
+            onValueChange={(val) => {
+              setEmploymentTypeFilter(val);
+              setCurrentPage(1);
+            }}
+          >
+            <SelectTrigger
+              aria-label="Lọc theo hình thức làm việc"
+              className="h-10 w-[160px] rounded-full bg-white text-[13px]"
+            >
+              <SelectValue placeholder="Tất cả hình thức" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Tất cả hình thức</SelectItem>
+              {employmentTypeOptions.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+
         {hasActiveFilter && (
           <Button
             type="button"
@@ -875,6 +926,7 @@ export function CandidateJobs() {
               setQuery("");
               setLocationFilter("all");
               setLevelFilter("all");
+              setEmploymentTypeFilter("all");
               setCurrentPage(1);
             }}
           >
@@ -903,6 +955,7 @@ export function CandidateJobs() {
                 company={j.company}
                 location={j.location}
                 level={j.level}
+                employmentType={j.employment_type}
                 skills={j.skills}
                 selected={selectedJob?.id === j.id}
                 onClick={() => setSelectedJob(j)}

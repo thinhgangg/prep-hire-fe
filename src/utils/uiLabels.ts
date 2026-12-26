@@ -252,35 +252,35 @@ export function getJobLevelLabel(
 // ---------------------------------------------------------------------------
 
 export const EMPLOYMENT_TYPE_OPTIONS: { value: string; label: string }[] = [
-  { value: "Full-time", label: "Toàn thời gian" },
-  { value: "Part-time", label: "Bán thời gian" },
-  { value: "Hybrid", label: "Kết hợp trực tiếp & từ xa" },
-  { value: "Remote", label: "Làm việc từ xa" },
-  { value: "Onsite", label: "Làm việc tại văn phòng" },
-  { value: "Internship", label: "Thực tập" },
+  { value: "Full-time", label: "Full-time" },
+  { value: "Part-time", label: "Part-time" },
+  { value: "Hybrid", label: "Hybrid" },
+  { value: "Remote", label: "Remote" },
+  { value: "Onsite", label: "Onsite" },
+  { value: "Internship", label: "Internship" },
 ];
 
 const EMPLOYMENT_TYPE_MAP: Record<string, string> = {
-  "full-time": "Toàn thời gian",
-  full_time: "Toàn thời gian",
-  fulltime: "Toàn thời gian",
-  "part-time": "Bán thời gian",
-  part_time: "Bán thời gian",
-  parttime: "Bán thời gian",
-  remote: "Làm việc từ xa",
-  hybrid: "Kết hợp trực tiếp & từ xa",
-  onsite: "Làm việc tại văn phòng",
-  "on-site": "Làm việc tại văn phòng",
-  on_site: "Làm việc tại văn phòng",
-  internship: "Thực tập",
-  intern: "Thực tập",
-  contract: "Hợp đồng",
-  freelance: "Cộng tác viên",
+  "full-time": "Full-time",
+  full_time: "Full-time",
+  fulltime: "Full-time",
+  "part-time": "Part-time",
+  part_time: "Part-time",
+  parttime: "Part-time",
+  remote: "Remote",
+  hybrid: "Hybrid",
+  onsite: "Onsite",
+  "on-site": "Onsite",
+  on_site: "Onsite",
+  internship: "Internship",
+  intern: "Internship",
+  contract: "Contract",
+  freelance: "Freelance",
 };
 
 export function getEmploymentTypeLabel(
   value?: string | null,
-  fallback = "Toàn thời gian",
+  fallback = "Full-time",
 ): string {
   const raw = (value || "").trim();
   if (!raw) return fallback;
