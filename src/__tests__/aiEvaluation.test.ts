@@ -276,6 +276,34 @@ describe("aiEvaluation scoring & dynamic insights", () => {
     const evalOffTopic = computeAiEvaluation(sessionOffTopic);
     expect(evalOffTopic.overallScore).toBe(0);
     expect(evalOffTopic.answeredCount).toBe(0);
+
+    const noExpText =
+      "Cái này là tôi cũng chưa có kinh nghiệm trong việc là thiết kế nữa.";
+    expect(isNonAnswer(noExpText)).toBe(true);
+    expect(
+      isNonAnswer(
+        "Em chưa có kinh nghiệm về Redis nhưng em hiểu cơ chế cache và TTL.",
+      ),
+    ).toBe(false);
+    const noExpReport = explainTurnEvaluation({
+      turnIndex: 6,
+      stage: "problem_solving",
+      criterion: "problem_solving",
+      question:
+        "Nếu hệ thống dùng UX gặp lỗi trên production, bạn sẽ điều tra và xử lý theo trình tự nào?",
+      answer: noExpText,
+      rawScores: {
+        answer_relevance: 4.099,
+        technical_correctness: 3.91,
+        expected_signal_coverage: 3.992,
+        reasoning_quality: 3.654,
+        evidence_quality: 3.451,
+        clarity_conciseness: 4.489,
+        consistency: 4.244,
+      },
+    });
+    expect(noExpReport.turnScore100).toBe(0);
+    expect(noExpReport.verdictTone).toBe("red");
   });
 });
 
