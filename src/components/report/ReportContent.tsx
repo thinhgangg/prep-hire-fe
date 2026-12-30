@@ -188,8 +188,9 @@ export function ReportContent({
   );
   const [savingReview, setSavingReview] = useState(false);
 
-  const effectiveSessionId =
-    session?.session_id || (sessionId !== "latest" ? sessionId : undefined);
+  const explicitSessionId =
+    sessionId && sessionId !== "latest" ? sessionId : undefined;
+  const effectiveSessionId = explicitSessionId || session?.session_id;
 
   useEffect(() => {
     let mounted = true;

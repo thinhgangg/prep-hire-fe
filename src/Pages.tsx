@@ -1938,10 +1938,7 @@ export function InterviewRoom({ go }: Props) {
       clientGazeTracker.onViolationStart = undefined;
       clientGazeTracker.onViolationEnd = undefined;
       clientGazeTracker.setContext({ sessionId });
-      const res = clientGazeTracker.stop();
-      if (sessionId) {
-        localStorage.setItem(`gaze_result_${sessionId}`, JSON.stringify(res));
-      }
+      clientGazeTracker.stop(sessionId);
     } catch {}
     sessionVideoRecorder.onClipReady = undefined;
     if (sessionVideoRecorder.active) {
@@ -2746,6 +2743,7 @@ export function InterviewRoom({ go }: Props) {
       // Check if finished
       if (result.status === "completed" || !result.current_question) {
         await finalizeAndUploadSessionVideo();
+        await clientGazeTracker.stopAndPersist(sessionId);
         cleanupMedia();
         sessionStorage.setItem("interview_completed", "true");
         go("report");

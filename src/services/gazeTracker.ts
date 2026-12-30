@@ -1153,6 +1153,52 @@ export function buildGazeReportFromCounters(counters: {
   };
 }
 
+export function buildPersistedGazePayload(
+  result: GazeReportResult,
+): Omit<
+  PersistedGazeReport,
+  "report_id" | "session_id" | "created_at" | "updated_at"
+> {
+  return {
+    total_frames: result.total_frames,
+    face_frames: result.face_frames,
+    duration_sec: result.total_duration_seconds,
+    camera_active: result.camera_active,
+    face_presence_pct: result.camera_active ? result.face_presence_pct : null,
+    gaze_center_pct: result.camera_active ? result.looking_straight_pct : null,
+    gaze_left_pct: result.camera_active ? (result.gaze_left_pct ?? 0) : null,
+    gaze_right_pct: result.camera_active ? (result.gaze_right_pct ?? 0) : null,
+    gaze_away_pct: result.camera_active ? result.looking_away_pct : null,
+    gaze_events: result.events.slice(0, 50).map((ev) => ({
+      event_id: ev.eventId || null,
+      timestamp: ev.timestamp,
+      direction:
+        ev.direction ||
+        (ev.type === "second_person"
+          ? "SECOND_PERSON"
+          : ev.type === "off_screen"
+            ? "NO_FACE"
+            : "AWAY"),
+      duration: ev.duration,
+      behavior: ev.behavior || null,
+      penalty: ev.penalty ?? null,
+      snapshot:
+        ev.clipPath || ev.thumbnailPath ? null : (ev.snapshotUrl || null),
+      clip_path: ev.clipPath || null,
+      clip_duration_sec: ev.clipDurationSec ?? null,
+      thumbnail_path: ev.thumbnailPath || null,
+      question_index: ev.questionIndex ?? null,
+      question_text: ev.questionText ?? null,
+    })),
+    gaze_timeline: result.integrity
+      ? [{ _type: "integrity_summary", summary: result.integrity }]
+      : [],
+    integrity_score: result.integrity ? result.integrity.overallScore : null,
+    integrity_rank: result.integrity ? result.integrity.rank : null,
+    integrity_summary: result.integrity || null,
+  };
+}
+
 export class ClientGazeTracker {
   private landmarker: FaceLandmarker | null = null;
   private isInitializing = false;
@@ -1162,6 +1208,7 @@ export class ClientGazeTracker {
   private tabHiddenAtSec: number | null = null;
   private animFrameId: number | null = null;
   private currentVideoElement: HTMLVideoElement | null = null;
+  private lastSavePromise: Promise<void> | null = null;
 
   private machine = new GazeSessionStateMachine();
   private context: GazeContext = { questionIndex: 1, phase: "reading" };
@@ -1438,6 +1485,16 @@ export class ClientGazeTracker {
     const targetSessionId = explicitSessionId || this.context.sessionId;
     this.lastLoggedStateKey = null;
 
+    const hasMeaningfulData =
+      wasRunning ||
+      result.total_frames > 0 ||
+      result.face_frames > 0 ||
+      result.events.length > 0;
+
+    if (!hasMeaningfulData) {
+      return result;
+    }
+
     if (import.meta.env.DEV) {
       console.groupCollapsed(
         `[GazeLog] Tổng kết phiên (${result.total_duration_seconds}s) | Độ trung thực: ${result.integrity?.overallScore ?? "N/A"} (${result.integrity?.rank ?? "N/A"})`,
@@ -1487,47 +1544,27 @@ export class ClientGazeTracker {
         } catch {}
       }
 
-      void saveSessionGazeReport(targetSessionId, {
-        total_frames: result.total_frames,
-        face_frames: result.face_frames,
-        duration_sec: result.total_duration_seconds,
-        camera_active: result.camera_active,
-        face_presence_pct: result.camera_active ? result.face_presence_pct : null,
-        gaze_center_pct: result.camera_active ? result.looking_straight_pct : null,
-        gaze_left_pct: result.camera_active ? (result.gaze_left_pct ?? 0) : null,
-        gaze_right_pct: result.camera_active ? (result.gaze_right_pct ?? 0) : null,
-        gaze_away_pct: result.camera_active ? result.looking_away_pct : null,
-        gaze_events: result.events.slice(0, 50).map((ev) => ({
-          event_id: ev.eventId || null,
-          timestamp: ev.timestamp,
-          direction:
-            ev.direction ||
-            (ev.type === "second_person"
-              ? "SECOND_PERSON"
-              : ev.type === "off_screen"
-                ? "NO_FACE"
-                : "AWAY"),
-          duration: ev.duration,
-          behavior: ev.behavior || null,
-          penalty: ev.penalty ?? null,
-          snapshot: ev.clipPath || ev.thumbnailPath ? null : (ev.snapshotUrl || null),
-          clip_path: ev.clipPath || null,
-          clip_duration_sec: ev.clipDurationSec ?? null,
-          thumbnail_path: ev.thumbnailPath || null,
-          question_index: ev.questionIndex ?? null,
-          question_text: ev.questionText ?? null,
-        })),
-        gaze_timeline: result.integrity
-          ? [{ _type: "integrity_summary", summary: result.integrity }]
-          : [],
-        integrity_score: result.integrity ? result.integrity.overallScore : null,
-        integrity_rank: result.integrity ? result.integrity.rank : null,
-        integrity_summary: result.integrity || null,
-      }).catch((err) => {
-        console.warn("Could not persist gaze report to backend:", err);
-      });
+      const savePromise = saveSessionGazeReport(
+        targetSessionId,
+        buildPersistedGazePayload(result),
+      )
+        .then(() => undefined)
+        .catch((err) => {
+          console.warn("Could not persist gaze report to backend:", err);
+        });
+      this.lastSavePromise = savePromise;
     }
 
+    return result;
+  }
+
+  async stopAndPersist(explicitSessionId?: string): Promise<GazeReportResult> {
+    const result = this.stop(explicitSessionId);
+    const pending = this.lastSavePromise;
+    this.lastSavePromise = null;
+    if (pending) {
+      await pending;
+    }
     return result;
   }
 

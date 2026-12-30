@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildGazeReportFromCounters,
   calculateHeadPose,
+  clientGazeTracker,
   computeCompensatedWorldGaze,
   GAZE_CONFIG,
   GazeSessionStateMachine,
@@ -9,6 +10,10 @@ import {
   type FrameClassification,
   type Point,
 } from "@/services/gazeTracker";
+import {
+  INTERVIEW_SESSION_STORAGE_KEY,
+  loadInterviewSession,
+} from "@/services/interviewApi";
 import {
   scoreQuestionIntegrity,
   scoreSessionIntegrity,
@@ -497,5 +502,49 @@ describe("VOR Head+Eye Compensation (4 rotated-head cases) & Phase A reading exe
     expect(report.events[0].duration).toBeCloseTo(3.0, 1);
     expect(report.events[1].direction).toBe("NHIN PHAI");
     expect(report.events[1].duration).toBeCloseTo(3.0, 1);
+  });
+
+  it("ignores premature stop() with 0 frames and prevents cross-session loadInterviewSession leaks", () => {
+    const lsStore = new Map<string, string>();
+    const ssStore = new Map<string, string>();
+    const fakeLocalStorage = {
+      getItem: (k: string) => lsStore.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        lsStore.set(k, v);
+      },
+      removeItem: (k: string) => {
+        lsStore.delete(k);
+      },
+    };
+    const fakeSessionStorage = {
+      getItem: (k: string) => ssStore.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        ssStore.set(k, v);
+      },
+      removeItem: (k: string) => {
+        ssStore.delete(k);
+      },
+    };
+    vi.stubGlobal("localStorage", fakeLocalStorage);
+    vi.stubGlobal("sessionStorage", fakeSessionStorage);
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+
+    try {
+      // Unstarted tracker stop() must NOT write an empty 0-frame record or call backend
+      clientGazeTracker.stop("sess-empty");
+      expect(lsStore.get("gaze_result_sess-empty")).toBeUndefined();
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      // Requesting sess-B when only sess-A is in sessionStorage must return null
+      ssStore.set(
+        INTERVIEW_SESSION_STORAGE_KEY,
+        JSON.stringify({ session_id: "sess-A", status: "completed" }),
+      );
+      expect(loadInterviewSession("sess-B")).toBeNull();
+      expect(loadInterviewSession("sess-A")?.session_id).toBe("sess-A");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
