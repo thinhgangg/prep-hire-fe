@@ -11,13 +11,13 @@ export function HelpCenterContent() {
     },
     {
       icon: Headphones,
-      title: "Chất lượng âm thanh & STT",
-      desc: "Sử dụng tai nghe hoặc micro đặt trong môi trường yên tĩnh để hệ thống Whisper STT nhận diện chính xác câu trả lời của bạn.",
+      title: "Chất lượng âm thanh & Nhận diện giọng nói",
+      desc: "Sử dụng tai nghe hoặc micro đặt trong môi trường yên tĩnh để hệ thống nhận diện chính xác câu trả lời của bạn.",
     },
     {
       icon: Camera,
-      title: "Giám sát hướng nhìn (MediaPipe)",
-      desc: "Đặt camera ngang tầm mắt và đủ sáng. Xử lý khuôn mặt chạy trực tiếp trên trình duyệt và chỉ chụp bằng chứng khi nhìn lệch hướng kéo dài.",
+      title: "Giám sát hướng nhìn thông minh",
+      desc: "Đặt camera ngang tầm mắt và đủ sáng. Quá trình phân tích diễn ra trực tiếp trên thiết bị và chỉ lưu đoạn ngắn minh chứng khi phát hiện nhìn lệch hướng kéo dài.",
     },
     {
       icon: ShieldCheck,

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowRight,
+  BriefcaseBusiness,
   CalendarDays,
   Mail,
   Star,
@@ -39,11 +40,17 @@ import {
   getSessionCandidateName,
   getSessionJobTitle,
   saveInterviewSession,
+  type InterviewReview,
   type InterviewSession,
 } from "@/services/interviewApi";
 import { computeAiEvaluation } from "@/utils/aiEvaluation";
 import { isSessionCompleted } from "@/utils/dashboardMetrics";
 import { getAvatarInitials } from "@/utils/scoreMeta";
+import {
+  getHrDecisionLabel,
+  getHrDecisionTone,
+  matchesVietnameseSearch,
+} from "@/utils/uiLabels";
 
 type Props = { go: (page: Page) => void };
 
@@ -53,6 +60,7 @@ type CandidateSessionEntry = {
   completed: boolean;
   score: number | null;
   shortlisted: boolean;
+  decision: InterviewReview["decision"];
   timestamp: number;
   dateLabel: string;
 };
@@ -74,7 +82,7 @@ type CandidateProfile = {
   sessions: CandidateSessionEntry[];
 };
 
-type StatusFilter = "all" | "completed" | "incomplete" | "shortlisted";
+type QuickTab = "all" | "pending" | "shortlisted" | "next_stage" | "rejected";
 type SortOption = "score_desc" | "recent" | "sessions_desc" | "name_asc";
 
 export function CandidatesPage({ go }: Props) {
@@ -84,17 +92,30 @@ export function CandidatesPage({ go }: Props) {
   const isAdmin = user?.role === "ADMIN";
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [sortBy, setSortBy] = useState<SortOption>("score_desc");
+  const rawTab = searchParams.get("tab") || "all";
+  const activeTab: QuickTab =
+    rawTab === "pending" ||
+    rawTab === "shortlisted" ||
+    rawTab === "next_stage" ||
+    rawTab === "rejected"
+      ? rawTab
+      : "all";
+  const jobFilter = searchParams.get("job") || "all";
   const currentPage = Math.max(
     1,
     parseInt(searchParams.get("page") || "1", 10) || 1,
   );
-  const setCurrentPage = (page: number) => {
+  const updateQueryParams = (patch: Record<string, string | null>) => {
     const next = new URLSearchParams(searchParams);
-    if (page <= 1) next.delete("page");
-    else next.set("page", String(page));
+    Object.entries(patch).forEach(([key, val]) => {
+      if (!val || val === "all") next.delete(key);
+      else next.set(key, val);
+    });
     setSearchParams(next, { replace: false });
+  };
+  const setCurrentPage = (page: number) => {
+    updateQueryParams({ page: page <= 1 ? null : String(page) });
   };
   const pageSize = 8;
 
@@ -160,7 +181,15 @@ export function CandidatesPage({ go }: Props) {
 
             const completed = isSessionCompleted(s);
             const evalData = computeAiEvaluation(s);
-            const score = completed ? evalData.overallScore : null;
+            const overrideScore = s.review?.override_score;
+            const score = completed
+              ? typeof overrideScore === "number" &&
+                Number.isFinite(overrideScore)
+                ? Math.round(Math.max(0, Math.min(100, overrideScore)))
+                : evalData.overallScore
+              : null;
+            const decision: InterviewReview["decision"] =
+              s.review?.decision || "pending";
             const jobTitle = getSessionJobTitle(s);
             const ts = s.created_at ? new Date(s.created_at).getTime() : 0;
             const dateLabel = s.created_at
@@ -178,7 +207,9 @@ export function CandidatesPage({ go }: Props) {
               jobTitle,
               completed,
               score,
-              shortlisted: Boolean(s.review?.shortlisted),
+              shortlisted:
+                Boolean(s.review?.shortlisted) || decision === "shortlisted",
+              decision,
               timestamp: ts,
               dateLabel,
             };
@@ -264,18 +295,137 @@ export function CandidatesPage({ go }: Props) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [selectedCandidate]);
 
+  const availableJobs = useMemo(() => {
+    const titles = new Set<string>();
+    candidates.forEach((c) => {
+      c.sessions.forEach((e) => {
+        if (e.jobTitle) titles.add(e.jobTitle);
+      });
+    });
+    const list = Array.from(titles).sort((a, b) => a.localeCompare(b, "vi"));
+    if (jobFilter !== "all" && !titles.has(jobFilter)) {
+      list.unshift(jobFilter);
+    }
+    return list;
+  }, [candidates, jobFilter]);
+
+  const scopedCandidates = useMemo(() => {
+    if (jobFilter === "all") return candidates;
+    const scoped: CandidateProfile[] = [];
+    candidates.forEach((c) => {
+      const matching = c.sessions.filter((e) => e.jobTitle === jobFilter);
+      if (matching.length === 0) return;
+      const completedScores = matching
+        .filter((e) => e.completed && e.score !== null)
+        .map((e) => e.score as number);
+      const bestScore =
+        completedScores.length > 0 ? Math.max(...completedScores) : null;
+      const avgScore =
+        completedScores.length > 0
+          ? Math.round(
+              completedScores.reduce((acc, v) => acc + v, 0) /
+                completedScores.length,
+            )
+          : null;
+      const latest = matching[0];
+      scoped.push({
+        ...c,
+        role: jobFilter,
+        hasCompleted: completedScores.length > 0,
+        completedCount: completedScores.length,
+        bestScore,
+        avgScore,
+        shortlisted: matching.some(
+          (e) => e.shortlisted || e.decision === "shortlisted",
+        ),
+        sessionCount: matching.length,
+        latestTimestamp: latest?.timestamp ?? 0,
+        latestDateLabel: latest?.session.created_at
+          ? new Date(latest.session.created_at).toLocaleDateString("vi-VN")
+          : "Gần đây",
+        sessions: matching,
+      });
+    });
+    return scoped;
+  }, [candidates, jobFilter]);
+
+  const tabCounts = useMemo(() => {
+    let pending = 0;
+    let shortlisted = 0;
+    let next_stage = 0;
+    let rejected = 0;
+    scopedCandidates.forEach((c) => {
+      if (c.sessions.some((e) => e.completed && e.decision === "pending")) {
+        pending += 1;
+      }
+      if (
+        c.sessions.some(
+          (e) =>
+            e.decision === "shortlisted" ||
+            (e.shortlisted && e.decision === "pending"),
+        )
+      ) {
+        shortlisted += 1;
+      }
+      if (
+        c.sessions.some(
+          (e) => e.decision === "interview_next" || e.decision === "hired",
+        )
+      ) {
+        next_stage += 1;
+      }
+      if (c.sessions.some((e) => e.decision === "rejected")) {
+        rejected += 1;
+      }
+    });
+    return {
+      all: scopedCandidates.length,
+      pending,
+      shortlisted,
+      next_stage,
+      rejected,
+    };
+  }, [scopedCandidates]);
+
   const filteredAndSorted = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = candidates.filter((c) => {
-      if (statusFilter === "completed" && !c.hasCompleted) return false;
-      if (statusFilter === "incomplete" && c.hasCompleted) return false;
-      if (statusFilter === "shortlisted" && !c.shortlisted) return false;
+    const q = search.trim();
+    const list = scopedCandidates.filter((c) => {
+      if (
+        activeTab === "pending" &&
+        !c.sessions.some((e) => e.completed && e.decision === "pending")
+      ) {
+        return false;
+      }
+      if (
+        activeTab === "shortlisted" &&
+        !c.sessions.some(
+          (e) =>
+            e.decision === "shortlisted" ||
+            (e.shortlisted && e.decision === "pending"),
+        )
+      ) {
+        return false;
+      }
+      if (
+        activeTab === "next_stage" &&
+        !c.sessions.some(
+          (e) => e.decision === "interview_next" || e.decision === "hired",
+        )
+      ) {
+        return false;
+      }
+      if (
+        activeTab === "rejected" &&
+        !c.sessions.some((e) => e.decision === "rejected")
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
-        c.name.toLowerCase().includes(q) ||
-        c.role.toLowerCase().includes(q) ||
-        c.email.toLowerCase().includes(q) ||
-        c.sessions.some((s) => s.jobTitle.toLowerCase().includes(q))
+        matchesVietnameseSearch(c.name, q) ||
+        matchesVietnameseSearch(c.role, q) ||
+        matchesVietnameseSearch(c.email, q) ||
+        c.sessions.some((s) => matchesVietnameseSearch(s.jobTitle, q))
       );
     });
 
@@ -293,7 +443,7 @@ export function CandidatesPage({ go }: Props) {
       if (sb !== sa) return sb - sa;
       return b.sessionCount - a.sessionCount;
     });
-  }, [candidates, search, statusFilter, sortBy]);
+  }, [scopedCandidates, search, activeTab, sortBy]);
 
   const totalPages = Math.max(
     1,
@@ -312,12 +462,12 @@ export function CandidatesPage({ go }: Props) {
 
   const openSessionReport = (session: InterviewSession) => {
     saveInterviewSession(session);
+    const qs = searchParams.toString();
     navigate(`${basePath}/reports/${session.session_id}`, {
       state: {
-        returnTo:
-          safePage > 1
-            ? `${basePath}/candidates?page=${safePage}`
-            : `${basePath}/candidates`,
+        returnTo: qs
+          ? `${basePath}/candidates?${qs}`
+          : `${basePath}/candidates`,
       },
     });
   };
@@ -333,7 +483,8 @@ export function CandidatesPage({ go }: Props) {
     return selectedCandidate.sessions;
   }, [selectedCandidate, drawerFilter]);
 
-  const hasActiveFilter = Boolean(search.trim()) || statusFilter !== "all";
+  const hasActiveFilter =
+    Boolean(search.trim()) || activeTab !== "all" || jobFilter !== "all";
 
   return (
     <AppShell
@@ -351,7 +502,7 @@ export function CandidatesPage({ go }: Props) {
           <FilterToolbar
             left={
               <SearchInput
-                placeholder="Tìm theo tên, email hoặc vị trí phỏng vấn..."
+                placeholder="Tìm tên, email hoặc vị trí..."
                 value={search}
                 onChange={(v) => {
                   setSearch(v);
@@ -365,23 +516,56 @@ export function CandidatesPage({ go }: Props) {
             right={
               <>
                 <Select
-                  value={statusFilter}
-                  onValueChange={(v) => {
-                    setStatusFilter(v as StatusFilter);
-                    setCurrentPage(1);
-                  }}
+                  value={activeTab}
+                  onValueChange={(v) =>
+                    updateQueryParams({ tab: v, page: null })
+                  }
                 >
                   <SelectTrigger
-                    aria-label="Lọc trạng thái ứng viên"
-                    className="h-9 w-40 rounded-full bg-white text-xs"
+                    aria-label="Lọc kết quả đánh giá"
+                    className="h-9 w-48 rounded-full bg-white text-xs"
                   >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">Tất cả trạng thái</SelectItem>
-                    <SelectItem value="completed">Đã hoàn thành</SelectItem>
-                    <SelectItem value="incomplete">Chưa hoàn thành</SelectItem>
-                    <SelectItem value="shortlisted">Shortlist</SelectItem>
+                    <SelectItem value="all">
+                      Tất cả đánh giá ({tabCounts.all})
+                    </SelectItem>
+                    <SelectItem value="pending">
+                      Chưa đánh giá ({tabCounts.pending})
+                    </SelectItem>
+                    <SelectItem value="shortlisted">
+                      Tiềm năng ({tabCounts.shortlisted})
+                    </SelectItem>
+                    <SelectItem value="next_stage">
+                      Mời vòng tiếp ({tabCounts.next_stage})
+                    </SelectItem>
+                    <SelectItem value="rejected">
+                      Chưa phù hợp ({tabCounts.rejected})
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <Select
+                  value={jobFilter}
+                  onValueChange={(v) =>
+                    updateQueryParams({ job: v, page: null })
+                  }
+                >
+                  <SelectTrigger
+                    aria-label="Lọc theo vị trí tuyển dụng"
+                    className="h-9 w-52 rounded-full bg-white text-xs"
+                  >
+                    <BriefcaseBusiness className="mr-1.5 h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                    <SelectValue placeholder="Tất cả vị trí" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Tất cả vị trí</SelectItem>
+                    {availableJobs.map((title) => (
+                      <SelectItem key={title} value={title}>
+                        {title}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
 
@@ -442,8 +626,7 @@ export function CandidatesPage({ go }: Props) {
                 className="mt-4 rounded-full"
                 onClick={() => {
                   setSearch("");
-                  setStatusFilter("all");
-                  setCurrentPage(1);
+                  updateQueryParams({ tab: null, job: null, page: null });
                 }}
               >
                 Xóa bộ lọc
@@ -537,11 +720,6 @@ export function CandidatesPage({ go }: Props) {
                           {p.hasCompleted && p.bestScore !== null ? (
                             <div className="inline-flex flex-col items-end gap-0.5">
                               <ScoreBadge score={p.bestScore} mode="pill" />
-                              {showAvgSub && (
-                                <span className="text-[11px] text-zinc-400 tabular-nums">
-                                  Trung bình {p.avgScore}/100
-                                </span>
-                              )}
                             </div>
                           ) : (
                             <span className="text-zinc-400">—</span>
@@ -614,7 +792,7 @@ export function CandidatesPage({ go }: Props) {
                     variant="warning"
                     className="gap-1 rounded-full text-[11px]"
                   >
-                    <Star className="h-3 w-3 fill-current" /> Shortlist
+                    <Star className="h-3 w-3 fill-current" /> Tiềm năng
                   </Badge>
                 )}
               </div>
@@ -768,6 +946,14 @@ export function CandidatesPage({ go }: Props) {
                             }
                           />
                         </div>
+                        <Badge
+                          variant={getHrDecisionTone(entry.decision)}
+                          className="rounded-full text-[10.5px]"
+                        >
+                          {getHrDecisionLabel(entry.decision, {
+                            short: true,
+                          })}
+                        </Badge>
                       </div>
 
                       <div className="flex shrink-0 items-center gap-2">

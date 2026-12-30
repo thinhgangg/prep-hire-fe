@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import {
   AppShell,
+  ConfirmDialog,
   FilterToolbar,
   JobCard,
   JobDetailDrawer,
@@ -37,12 +38,21 @@ import { UserSkillRadarCard } from "@/components/dashboard/UserSkillRadarCard";
 import { RecentSessionsCard } from "@/components/dashboard/RecentSessionsCard";
 import { VacanciesCard } from "@/components/dashboard/VacanciesCard";
 import {
+  buildAverageCompetencies,
   buildSkillRadarData,
   buildUserScoreProgressData,
   evaluateSessions,
   getScoreMeta,
+  getTopAndWeakestCompetency,
 } from "@/utils/dashboardMetrics";
 import { deduplicateJobSkills } from "@/utils/scoreMeta";
+import {
+  getEmploymentTypeLabel,
+  getHrDecisionLabel,
+  getHrDecisionTone,
+  getJobLevelLabel,
+  matchesVietnameseSearch,
+} from "@/utils/uiLabels";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -183,7 +193,7 @@ export function CandidateHome() {
 
   // Real jobs from database
   const [recommendedJobs, setRecommendedJobs] = useState<any[]>([]);
-  const [totalJobsCount, setTotalJobsCount] = useState<number>(0);
+  const [sideTab, setSideTab] = useState<"focus" | "jobs">("focus");
 
   useEffect(() => {
     const cleanUid =
@@ -208,7 +218,6 @@ export function CandidateHome() {
     const cvAnalysis = loadCvAnalysis();
     fetchRealJobs().then((list) => {
       if (Array.isArray(list) && list.length > 0) {
-        setTotalJobsCount(list.length);
         const top5 = list.slice(0, 5).map((j) => {
           const { matchPercentage } = calculateCvSkillMatch(
             j.skills,
@@ -242,33 +251,69 @@ export function CandidateHome() {
     computeAiEvaluation(s),
   );
 
-  // Latest completed session for KPI & radar (never use incomplete/unscored sessions)
-  const latestCompleted = evaluated.find((x) => x.isCompleted) || null;
+  // Completed sessions sorted newest first for accurate KPIs & delta calculation
+  const completedDesc = [...evaluated]
+    .filter((x) => x.isCompleted)
+    .sort((a, b) => b.timestamp - a.timestamp);
+  const latestCompleted = completedDesc[0] || null;
+  const previousCompleted = completedDesc[1] || null;
   const latestEval = latestCompleted?.eval || null;
   const latestScore = latestEval ? latestEval.overallScore : null;
-  const latestScoreMeta =
-    latestScore !== null ? getScoreMeta(latestScore) : null;
+  const previousScore = previousCompleted
+    ? previousCompleted.eval.overallScore
+    : null;
+  const scoreDelta =
+    latestScore !== null && previousScore !== null
+      ? latestScore - previousScore
+      : null;
 
   const progressMetrics = buildUserScoreProgressData(evaluated, 10);
-  const highestScore =
-    progressMetrics.completedCount > 0 ? progressMetrics.highestScore : null;
-  const highestScoreMeta =
-    highestScore !== null ? getScoreMeta(highestScore) : null;
   const completedSessionsCount = progressMetrics.completedCount;
   const incompleteSessionsCount = Math.max(
     0,
     allSessions.length - completedSessionsCount,
   );
+  const avgScore =
+    completedSessionsCount > 0 ? progressMetrics.averageScore : null;
+  const avgScoreMeta = avgScore !== null ? getScoreMeta(avgScore) : null;
+
+  const bestCompleted =
+    completedDesc.length > 0
+      ? [...completedDesc].sort(
+          (a, b) => b.eval.overallScore - a.eval.overallScore,
+        )[0]
+      : null;
+  const highestScore = bestCompleted
+    ? bestCompleted.eval.overallScore
+    : null;
+  const highestScoreMeta =
+    highestScore !== null ? getScoreMeta(highestScore) : null;
 
   const totalAnsweredTurns = evaluated.reduce(
     (sum, item) => sum + item.answeredTurns,
     0,
   );
 
-  const topCompetency =
-    latestEval?.competencies?.[0]?.label?.split("&")?.[0]?.trim() || "—";
+  // True strongest / weakest competency (fixes bug that previously took competencies[0])
+  const { strongest, weakest } = getTopAndWeakestCompetency(
+    (latestEval as any)?.competencies || [],
+  );
+  const weakestMeta = weakest ? getScoreMeta(weakest.score) : null;
 
-  const radarSkills = buildSkillRadarData(latestEval?.competencies || []);
+  const averageCompetencies = buildAverageCompetencies(evaluated);
+  const radarSkills = buildSkillRadarData(
+    (latestEval as any)?.competencies || [],
+  );
+  const avgRadarSkills = buildSkillRadarData(averageCompetencies);
+
+  const practiceImprovements: string[] = Array.isArray(
+    (latestEval as any)?.improvements,
+  )
+    ? (latestEval as any).improvements.slice(0, 2)
+    : [];
+
+  const activeSideTab =
+    completedSessionsCount === 0 ? "jobs" : sideTab;
 
   const latestDateLabel = latestCompleted?.session.created_at
     ? `Phiên ngày ${new Date(latestCompleted.session.created_at).toLocaleDateString("vi-VN")}`
@@ -333,24 +378,50 @@ export function CandidateHome() {
       />
 
       <div className="space-y-5">
-        {/* Row 1: 4 KPI Stat Cards */}
+        {/* Row 1: 4 Non-Duplicated Personal KPI Cards */}
         <section className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
-            label="Công việc đang mở"
-            value={totalJobsCount}
-            subtitle="Vị trí đang tuyển dụng"
-            icon={BriefcaseBusiness}
-            onClick={() => nav("/app/jobs")}
-            actionTitle="Khám phá công việc"
+            label="Điểm trung bình"
+            value={avgScore !== null ? avgScore : "—"}
+            subtitle={
+              scoreDelta !== null
+                ? `${scoreDelta >= 0 ? "+" : ""}${scoreDelta}đ so với phiên trước`
+                : latestDateLabel
+            }
+            badgeText={avgScoreMeta?.label}
+            badgeTone={avgScoreMeta?.badgeTone ?? "neutral"}
+            icon={Gauge}
+            onClick={() => nav("/app/results")}
+            actionTitle="Xem lịch sử điểm số"
+          />
+          <StatCard
+            label="Điểm cao nhất"
+            value={highestScore !== null ? highestScore : "—"}
+            subtitle={
+              bestCompleted
+                ? bestCompleted.jobTitle
+                : "Hoàn thành phiên đầu tiên"
+            }
+            badgeText={highestScoreMeta?.label}
+            badgeTone={highestScoreMeta?.badgeTone ?? "neutral"}
+            icon={Trophy}
+            onClick={() =>
+              nav(
+                bestCompleted?.session.session_id
+                  ? `/app/results/${bestCompleted.session.session_id}`
+                  : "/app/results",
+              )
+            }
+            actionTitle="Xem phiên đạt điểm cao nhất"
           />
           <StatCard
             label="Phỏng vấn hoàn thành"
             value={completedSessionsCount}
             subtitle={
-              incompleteSessionsCount > 0
-                ? `${incompleteSessionsCount} phiên chưa hoàn thành`
-                : completedSessionsCount > 0
-                  ? `${totalAnsweredTurns} câu đã trả lời`
+              completedSessionsCount > 0
+                ? `${totalAnsweredTurns} câu đã trả lời${incompleteSessionsCount > 0 ? ` · ${incompleteSessionsCount} chưa xong` : ""}`
+                : incompleteSessionsCount > 0
+                  ? `${incompleteSessionsCount} phiên chưa hoàn thành`
                   : "Chưa có phiên nào"
             }
             icon={Video}
@@ -358,37 +429,26 @@ export function CandidateHome() {
             actionTitle="Xem lịch sử phỏng vấn"
           />
           <StatCard
-            label="Điểm cao nhất"
-            value={highestScore !== null ? highestScore : "—"}
+            label="Cần cải thiện nhất"
+            value={weakest ? `${weakest.score}/100` : "—"}
             subtitle={
-              highestScore !== null
-                ? "Thành tích tốt nhất (/100)"
-                : "Hoàn thành phiên đầu tiên"
+              weakest ? weakest.shortLabel : "Chưa có dữ liệu năng lực"
             }
-            badgeText={highestScoreMeta?.label}
-            badgeTone={highestScoreMeta?.badgeTone ?? "neutral"}
-            icon={Trophy}
-            onClick={() => nav("/app/results")}
-            actionTitle="Xem kết quả chi tiết"
-          />
-          <StatCard
-            label="Điểm gần nhất"
-            value={latestScore !== null ? latestScore : "—"}
-            subtitle={latestDateLabel}
-            badgeText={latestScoreMeta?.label}
-            badgeTone={latestScoreMeta?.badgeTone ?? "neutral"}
-            icon={Gauge}
+            badgeText={weakestMeta?.label}
+            badgeTone={weakestMeta?.badgeTone ?? "neutral"}
+            icon={Award}
             onClick={() =>
               nav(
                 latestCompleted?.session.session_id
                   ? `/app/results/${latestCompleted.session.session_id}`
-                  : "/app/results",
+                  : "/app/interviews/new",
               )
             }
+            actionTitle="Xem chi tiết năng lực cần cải thiện"
           />
         </section>
 
-        {/* Row 2: Completed Score Progress Bar Chart + 4-Skill Radar Chart */}
+        {/* Row 2: Completed Score Progress Bar Chart + 5-Skill Pentagon Radar Chart */}
         <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           <div className="lg:col-span-7">
             <UserScoreProgressCard
@@ -396,9 +456,21 @@ export function CandidateHome() {
               points={progressMetrics.points}
               averageScore={progressMetrics.averageScore}
               summaryStats={[
-                { label: "Phiên hoàn thành", value: completedSessionsCount },
-                { label: "Câu đã trả lời", value: totalAnsweredTurns },
-                { label: "Năng lực nổi bật", value: topCompetency },
+                {
+                  label: "Điểm gần nhất",
+                  value: latestScore !== null ? `${latestScore}/100` : "—",
+                },
+                {
+                  label: "So với phiên trước",
+                  value:
+                    scoreDelta !== null
+                      ? `${scoreDelta >= 0 ? "+" : ""}${scoreDelta}đ`
+                      : "—",
+                },
+                {
+                  label: "Năng lực nổi bật",
+                  value: strongest ? strongest.shortLabel : "—",
+                },
               ]}
               loading={loadingSessions}
               onSelectSession={(sid) => nav(`/app/results/${sid}`)}
@@ -409,12 +481,14 @@ export function CandidateHome() {
             <UserSkillRadarCard
               title="Chỉ số năng lực"
               skills={radarSkills}
+              averageSkills={avgRadarSkills}
+              completedSessionsCount={completedSessionsCount}
               loading={loadingSessions}
             />
           </div>
         </section>
 
-        {/* Row 3: Recent Activity Table + Recommended Vacancies */}
+        {/* Row 3: Recent Activity Table + Tabbed Practice Focus / Recommended Jobs */}
         <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           <div className="lg:col-span-8">
             <RecentSessionsCard
@@ -432,12 +506,142 @@ export function CandidateHome() {
             />
           </div>
           <div className="lg:col-span-4">
-            <VacanciesCard
-              title="Công việc đề xuất"
-              items={vacancyItems}
-              totalCount={totalJobsCount}
-              onViewAll={() => nav("/app/jobs")}
-            />
+            <Card className="flex h-full flex-col rounded-2xl border border-zinc-200 bg-white p-6">
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <div className="inline-flex items-center rounded-full border border-zinc-200 bg-zinc-50 p-0.5">
+                  {(
+                    [
+                      { id: "focus", label: "Gợi ý luyện tập" },
+                      { id: "jobs", label: "Vị trí phù hợp" },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setSideTab(t.id)}
+                      className={`rounded-full border-0 px-3 py-1 text-[12px] font-medium transition-colors cursor-pointer ${
+                        activeSideTab === t.id
+                          ? "bg-white text-zinc-950 shadow-2xs"
+                          : "bg-transparent text-zinc-500 hover:text-zinc-900"
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {activeSideTab === "focus" && completedSessionsCount > 0 ? (
+                <div className="flex flex-1 flex-col justify-between gap-4">
+                  <div className="space-y-3">
+                    {(strongest || weakest) && (
+                      <div className="grid grid-cols-2 gap-2">
+                        {strongest && (
+                          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
+                            <div className="text-[11px] font-medium text-emerald-700">
+                              Điểm mạnh
+                            </div>
+                            <div className="mt-0.5 truncate text-[13px] font-semibold text-zinc-950">
+                              {strongest.shortLabel}
+                            </div>
+                            <div className="text-[12px] font-bold text-emerald-700 tabular-nums">
+                              {strongest.score}/100
+                            </div>
+                          </div>
+                        )}
+                        {weakest && (
+                          <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3">
+                            <div className="text-[11px] font-medium text-amber-700">
+                              Ưu tiên ôn
+                            </div>
+                            <div className="mt-0.5 truncate text-[13px] font-semibold text-zinc-950">
+                              {weakest.shortLabel}
+                            </div>
+                            <div className="text-[12px] font-bold text-amber-700 tabular-nums">
+                              {weakest.score}/100
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="space-y-2">
+                      {practiceImprovements.length > 0 ? (
+                        practiceImprovements.map((tip, idx) => (
+                          <div
+                            key={idx}
+                            className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3 text-[12.5px] leading-relaxed text-zinc-700"
+                          >
+                            {tip}
+                          </div>
+                        ))
+                      ) : (
+                        <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3 text-[12.5px] text-zinc-600">
+                          Hãy tiếp tục luyện thêm 1–2 phiên ở các vị trí khác
+                          nhau để duy trì phong độ.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <Button
+                    type="button"
+                    className="h-10 w-full rounded-xl"
+                    onClick={() => nav("/app/interviews/new")}
+                  >
+                    Luyện tập lại <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-1 flex-col">
+                  {vacancyItems.length > 0 ? (
+                    <div className="divide-y divide-zinc-100">
+                      {vacancyItems.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                        >
+                          <div className="min-w-0">
+                            <div
+                              className="truncate text-[13px] font-semibold text-zinc-950"
+                              title={item.title}
+                            >
+                              {item.title}
+                            </div>
+                            <div className="mt-0.5 truncate text-[12px] text-zinc-500">
+                              {item.company}
+                              {item.meta ? ` · ${item.meta}` : ""}
+                            </div>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 shrink-0 rounded-xl text-xs"
+                            onClick={item.onAction}
+                          >
+                            {item.actionLabel}
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-zinc-200 bg-zinc-50/70 p-6 text-center text-xs text-zinc-500">
+                      Chưa có vị trí tuyển dụng đề xuất.
+                    </div>
+                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="mt-auto h-9 w-full rounded-xl text-xs text-zinc-600 hover:text-zinc-950"
+                    onClick={() => nav("/app/jobs")}
+                  >
+                    Xem tất cả vị trí <ChevronRight className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              )}
+            </Card>
           </div>
         </section>
       </div>
@@ -451,6 +655,7 @@ export function CandidateJobs() {
   const [query, setQuery] = useState("");
   const [locationFilter, setLocationFilter] = useState("all");
   const [levelFilter, setLevelFilter] = useState("all");
+  const [employmentTypeFilter, setEmploymentTypeFilter] = useState("all");
   const [jobs, setJobs] = useState<any[]>([]);
   const [selectedJob, setSelectedJob] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
@@ -515,6 +720,7 @@ export function CandidateJobs() {
               company: j.company || "Doanh nghiệp Công nghệ",
               location,
               level,
+              employment_type: (j.employment_type || "").trim() || null,
               match: matchPercentage,
               skills: finalSkills,
             };
@@ -546,21 +752,36 @@ export function CandidateJobs() {
   }, [jobs]);
 
   const levelOptions = useMemo(() => {
-    const unique = new Map<string, string>();
+    const unique = new Map<string, { value: string; label: string }>();
     for (const j of jobs) {
       if (!j.level) continue;
       const key = j.level.toLowerCase();
-      if (!unique.has(key)) unique.set(key, j.level.toUpperCase());
+      if (!unique.has(key)) {
+        unique.set(key, { value: key, label: getJobLevelLabel(j.level) });
+      }
+    }
+    return Array.from(unique.values());
+  }, [jobs]);
+
+  const employmentTypeOptions = useMemo(() => {
+    const unique = new Map<string, { value: string; label: string }>();
+    for (const j of jobs) {
+      if (!j.employment_type) continue;
+      const label = getEmploymentTypeLabel(j.employment_type);
+      const key = label.toLowerCase();
+      if (!unique.has(key)) {
+        unique.set(key, { value: key, label });
+      }
     }
     return Array.from(unique.values());
   }, [jobs]);
 
   const filteredJobs = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     return jobs.filter((j) => {
       if (
         locationFilter !== "all" &&
-        !j.location.toLowerCase().includes(locationFilter.toLowerCase())
+        !matchesVietnameseSearch(j.location, locationFilter)
       ) {
         return false;
       }
@@ -570,18 +791,27 @@ export function CandidateJobs() {
       ) {
         return false;
       }
+      if (employmentTypeFilter !== "all") {
+        const jobEmpLabel = j.employment_type
+          ? getEmploymentTypeLabel(j.employment_type).toLowerCase()
+          : "";
+        if (jobEmpLabel !== employmentTypeFilter) return false;
+      }
       if (!q) return true;
       return (
-        j.title.toLowerCase().includes(q) ||
-        j.company.toLowerCase().includes(q) ||
-        j.location.toLowerCase().includes(q) ||
-        j.skills.some((s: string) => s.toLowerCase().includes(q))
+        matchesVietnameseSearch(j.title, q) ||
+        matchesVietnameseSearch(j.company, q) ||
+        matchesVietnameseSearch(j.location, q) ||
+        j.skills.some((s: string) => matchesVietnameseSearch(s, q))
       );
     });
-  }, [jobs, query, locationFilter, levelFilter]);
+  }, [jobs, query, locationFilter, levelFilter, employmentTypeFilter]);
 
   const hasActiveFilter =
-    Boolean(query.trim()) || locationFilter !== "all" || levelFilter !== "all";
+    Boolean(query.trim()) ||
+    locationFilter !== "all" ||
+    levelFilter !== "all" ||
+    employmentTypeFilter !== "all";
 
   const totalPages = Math.max(1, Math.ceil(filteredJobs.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
@@ -653,8 +883,33 @@ export function CandidateJobs() {
             <SelectContent>
               <SelectItem value="all">Tất cả cấp bậc</SelectItem>
               {levelOptions.map((lvl) => (
-                <SelectItem key={lvl} value={lvl}>
-                  {lvl}
+                <SelectItem key={lvl.value} value={lvl.value}>
+                  {lvl.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+
+        {employmentTypeOptions.length > 0 && (
+          <Select
+            value={employmentTypeFilter}
+            onValueChange={(val) => {
+              setEmploymentTypeFilter(val);
+              setCurrentPage(1);
+            }}
+          >
+            <SelectTrigger
+              aria-label="Lọc theo hình thức làm việc"
+              className="h-10 w-[160px] rounded-full bg-white text-[13px]"
+            >
+              <SelectValue placeholder="Tất cả hình thức" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Tất cả hình thức</SelectItem>
+              {employmentTypeOptions.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>
+                  {opt.label}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -671,6 +926,7 @@ export function CandidateJobs() {
               setQuery("");
               setLocationFilter("all");
               setLevelFilter("all");
+              setEmploymentTypeFilter("all");
               setCurrentPage(1);
             }}
           >
@@ -699,6 +955,7 @@ export function CandidateJobs() {
                 company={j.company}
                 location={j.location}
                 level={j.level}
+                employmentType={j.employment_type}
                 skills={j.skills}
                 selected={selectedJob?.id === j.id}
                 onClick={() => setSelectedJob(j)}
@@ -855,9 +1112,9 @@ export function CandidateCreateInterview() {
                 : "Vị trí tùy chỉnh"),
             company: customCompany.trim() || "Doanh nghiệp ngoài hệ thống",
             location: "Tùy chỉnh",
-            level: "Bên ngoài",
+            level: "Tùy chỉnh",
             accent: "#e11d48",
-            skills: ["Job tùy chỉnh", "JD ngoài hệ thống"],
+            skills: ["Vị trí tùy chỉnh", "Mô tả công việc tự tải lên"],
           }
         : null;
 
@@ -1273,7 +1530,7 @@ export function CandidateCreateInterview() {
                   Kho dữ liệu
                 </TabsTrigger>
                 <TabsTrigger value="upload" className="gap-1.5">
-                  Tải lên JD
+                  Tải lên mô tả công việc
                 </TabsTrigger>
               </TabsList>
             </Tabs>
@@ -1304,8 +1561,10 @@ export function CandidateCreateInterview() {
                         .map((x) => x[0])
                         .join("")
                         .toUpperCase();
-                      const cleanSkills = (job.skills || []).filter(
-                        (s) => s && s !== "Dữ liệu thực",
+                      const cleanSkills = deduplicateJobSkills(
+                        job.skills || [],
+                        job.location || "",
+                        job.level || "",
                       );
                       return (
                         <button
@@ -1397,7 +1656,7 @@ export function CandidateCreateInterview() {
                       <UploadCloud className="h-5 w-5" />
                     </div>
                     <h3 className="m-0 text-sm font-semibold text-zinc-950">
-                      Kéo & thả CV của bạn vào đây
+                      Kéo & thả tệp mô tả công việc vào đây
                     </h3>
                     <p className="m-0 mt-1 text-xs text-zinc-500">
                       hoặc{" "}
@@ -1419,14 +1678,14 @@ export function CandidateCreateInterview() {
                         {jdFile.name}
                       </div>
                       <div className="text-xs text-zinc-500">
-                        {(jdFile.size / 1024 / 1024).toFixed(2)} MB · File JD đã
-                        tiếp nhận
+                        {(jdFile.size / 1024 / 1024).toFixed(2)} MB · Tệp mô tả
+                        công việc đã tiếp nhận
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => setJdFile(null)}
-                      aria-label="Xóa tệp JD"
+                      aria-label="Xóa tệp mô tả công việc"
                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg border-0 bg-transparent text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-900 cursor-pointer"
                     >
                       <X className="h-4 w-4" />
@@ -1510,7 +1769,7 @@ export function CandidateCreateInterview() {
                     </div>
                   </div>
                   <Badge variant="success" className="rounded-full px-3 py-1">
-                    Theo cấu hình Job
+                    Theo cấu hình vị trí
                   </Badge>
                 </div>
               </div>
@@ -1722,6 +1981,10 @@ export function CandidateResults() {
   const [sortBy, setSortBy] = useState<ResultSortOption>("newest");
   const [resumingId, setResumingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
   const [actionError, setActionError] = useState("");
 
   const currentPage = Math.max(
@@ -1949,12 +2212,13 @@ export function CandidateResults() {
     }
   };
 
-  const handleDeleteSession = async (sessionId: string, jobTitle: string) => {
-    const confirmed = window.confirm(
-      `Xóa phiên phỏng vấn chưa hoàn thành "${jobTitle}"? Hành động này không thể hoàn tác.`,
-    );
-    if (!confirmed) return;
+  const handleDeleteSession = (sessionId: string, jobTitle: string) => {
+    setDeleteTarget({ id: sessionId, title: jobTitle });
+  };
 
+  const confirmDeleteSession = async () => {
+    if (!deleteTarget) return;
+    const { id: sessionId } = deleteTarget;
     setActionError("");
     setDeletingId(sessionId);
     try {
@@ -1966,6 +2230,7 @@ export function CandidateResults() {
         } catch (_) {}
         return next;
       });
+      setDeleteTarget(null);
     } catch (err: unknown) {
       setActionError(
         err instanceof Error
@@ -2159,7 +2424,13 @@ export function CandidateResults() {
                 ? new Date(s.created_at).toLocaleDateString("vi-VN")
                 : "Gần đây";
               const maxQ = s.max_questions || 0;
-              const score = item.eval.overallScore;
+              const overrideScore = s.review?.override_score;
+              const score =
+                typeof overrideScore === "number" &&
+                Number.isFinite(overrideScore)
+                  ? Math.round(Math.max(0, Math.min(100, overrideScore)))
+                  : item.eval.overallScore;
+              const hrDecision = s.review?.decision;
               const isResuming = resumingId === s.session_id;
               const isDeleting = deletingId === s.session_id;
               const companyName =
@@ -2216,7 +2487,15 @@ export function CandidateResults() {
                   <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
                     {item.isCompleted ? (
                       <>
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex flex-wrap items-center justify-end gap-2.5">
+                          {hrDecision && hrDecision !== "pending" && (
+                            <Badge
+                              variant={getHrDecisionTone(hrDecision)}
+                              className="rounded-full text-[11px]"
+                            >
+                              {getHrDecisionLabel(hrDecision, { short: true })}
+                            </Badge>
+                          )}
                           <ScoreBadge
                             score={score}
                             mode="pill"
@@ -2317,6 +2596,29 @@ export function CandidateResults() {
           }}
         />
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title="Xác nhận xóa phiên phỏng vấn"
+        description={
+          deleteTarget ? (
+            <>
+              Xóa phiên phỏng vấn chưa hoàn thành{" "}
+              <b className="font-semibold text-zinc-900">
+                "{deleteTarget.title}"
+              </b>
+              ? Hành động này không thể hoàn tác.
+            </>
+          ) : null
+        }
+        confirmLabel="Xóa phiên"
+        variant="destructive"
+        loading={Boolean(deleteTarget && deletingId === deleteTarget.id)}
+        onConfirm={confirmDeleteSession}
+      />
     </CandidateLayout>
   );
 }

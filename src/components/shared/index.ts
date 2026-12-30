@@ -22,4 +22,5 @@ export {
   type JobDrawerSummary,
 } from "./JobDetailDrawer";
 export { SectionHeader, FilterToolbar, SearchInput } from "./SectionHeader";
+export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
 

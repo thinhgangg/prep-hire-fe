@@ -1,10 +1,13 @@
 export const AUTH_TOKEN_KEY = "prephire-token";
+export const AUTH_REFRESH_TOKEN_KEY = "prephire-refresh-token";
 export const AUTH_USER_KEY = "prephire-user";
 export const AUTH_ROLE_KEY = "prephire-role";
 export const UNAUTHORIZED_EVENT = "prephire:unauthorized";
+export const TOKEN_REFRESHED_EVENT = "prephire:token-refreshed";
 
 const USER_SCOPED_EXACT_KEYS = [
   AUTH_TOKEN_KEY,
+  AUTH_REFRESH_TOKEN_KEY,
   AUTH_USER_KEY,
   AUTH_ROLE_KEY,
   "current_user_id",
@@ -38,6 +41,36 @@ export function getAuthToken(): string | null {
   }
 }
 
+export function getRefreshToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return (
+      sessionStorage.getItem(AUTH_REFRESH_TOKEN_KEY) ||
+      localStorage.getItem(AUTH_REFRESH_TOKEN_KEY) ||
+      null
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthTokens(
+  accessToken: string,
+  refreshToken?: string | null,
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem(AUTH_TOKEN_KEY, accessToken);
+    localStorage.setItem(AUTH_TOKEN_KEY, accessToken);
+    if (refreshToken) {
+      sessionStorage.setItem(AUTH_REFRESH_TOKEN_KEY, refreshToken);
+      localStorage.setItem(AUTH_REFRESH_TOKEN_KEY, refreshToken);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function getAuthHeaders(
   extra: Record<string, string> = {},
 ): Record<string, string> {
@@ -47,6 +80,17 @@ export function getAuthHeaders(
     headers["Authorization"] = `Bearer ${token}`;
   }
   return headers;
+}
+
+export function notifyTokenRefreshed(accessToken: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.dispatchEvent(
+      new CustomEvent(TOKEN_REFRESHED_EVENT, { detail: { accessToken } }),
+    );
+  } catch {
+    // Ignore in non-DOM test environments
+  }
 }
 
 export function notifyUnauthorized(): void {
@@ -88,4 +132,3 @@ export function clearAllUserScopedCaches(): void {
     // Ignore storage errors
   }
 }
-

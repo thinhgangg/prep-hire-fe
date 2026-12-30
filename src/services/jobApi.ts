@@ -1,4 +1,6 @@
-import { getAuthHeaders, notifyUnauthorized } from "./authStorage";
+import { authFetch } from "./authFetch";
+import { notifyUnauthorized } from "./authStorage";
+import { formatFriendlyHttpError, getJobLevelLabel } from "../utils/uiLabels";
 
 const API_BASE = (
   import.meta.env.VITE_API_BASE_URL ||
@@ -144,7 +146,7 @@ function mapJobs(rawJobs: any[]): DbJob[] {
         realSkills.length > 0
           ? realSkills
           : [
-              item.level ? `Level: ${String(item.level).toUpperCase()}` : "Toàn thời gian",
+              item.level ? getJobLevelLabel(item.level) : "Toàn thời gian",
               item.location || "Việt Nam",
             ],
     };
@@ -167,14 +169,12 @@ export async function fetchRealJobs(forceRefresh = false): Promise<DbJob[]> {
 
   inFlightJobs = (async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/jobs/?limit=100&status_filter=active`, {
-        headers: getAuthHeaders(),
-      });
+      const res = await authFetch(`${API_BASE}/api/v1/jobs/?limit=100&status_filter=active`);
       if (res.status === 401) {
         notifyUnauthorized();
         return [];
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new Error(formatFriendlyHttpError(res.status));
       const data = await res.json();
       const jobs = Array.isArray(data.jobs) ? mapJobs(data.jobs) : [];
       cachedJobs = jobs;
@@ -198,20 +198,18 @@ export async function fetchRealJobs(forceRefresh = false): Promise<DbJob[]> {
 async function parseJson<T>(res: Response): Promise<T> {
   if (res.status === 401) notifyUnauthorized();
   if (res.ok) return res.json() as Promise<T>;
-  let msg = `HTTP ${res.status}`;
+  let detail: string | null = null;
   try {
     const body = await res.json();
-    if (body.detail) msg = body.detail;
+    if (body.detail) detail = String(body.detail);
   } catch {}
-  throw new Error(msg);
+  throw new Error(formatFriendlyHttpError(res.status, detail));
 }
 
 export async function listManagedJobs(limit = 100, mineOnly = false): Promise<DbJob[]> {
   const qs = new URLSearchParams({ limit: String(limit) });
   if (mineOnly) qs.set("mine_only", "true");
-  const res = await fetch(`${API_BASE}/api/v1/jobs/?${qs.toString()}`, {
-    headers: getAuthHeaders(),
-  });
+  const res = await authFetch(`${API_BASE}/api/v1/jobs/?${qs.toString()}`);
   const data = await parseJson<{ jobs: any[] }>(res);
   return Array.isArray(data.jobs) ? mapJobs(data.jobs) : [];
 }
@@ -219,9 +217,9 @@ export async function listManagedJobs(limit = 100, mineOnly = false): Promise<Db
 export async function createManagedJob(
   payload: ManagedJobPayload,
 ): Promise<DbJob> {
-  const res = await fetch(`${API_BASE}/api/v1/jobs/`, {
+  const res = await authFetch(`${API_BASE}/api/v1/jobs/`, {
     method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
   const raw = await parseJson<any>(res);
@@ -267,9 +265,8 @@ export async function uploadManagedJobFile(payload: {
     form.append("max_attempts", String(payload.max_attempts));
   }
 
-  const res = await fetch(`${API_BASE}/api/v1/jobs/upload`, {
+  const res = await authFetch(`${API_BASE}/api/v1/jobs/upload`, {
     method: "POST",
-    headers: getAuthHeaders(),
     body: form,
   });
   const raw = await parseJson<any>(res);
@@ -281,9 +278,9 @@ export async function updateManagedJob(
   jobId: number,
   payload: Partial<ManagedJobPayload>,
 ): Promise<DbJob> {
-  const res = await fetch(`${API_BASE}/api/v1/jobs/${jobId}`, {
+  const res = await authFetch(`${API_BASE}/api/v1/jobs/${jobId}`, {
     method: "PATCH",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
   const raw = await parseJson<any>(res);
@@ -292,24 +289,19 @@ export async function updateManagedJob(
 }
 
 export async function deleteManagedJob(jobId: number): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/v1/jobs/${jobId}`, {
+  const res = await authFetch(`${API_BASE}/api/v1/jobs/${jobId}`, {
     method: "DELETE",
-    headers: getAuthHeaders(),
   });
   await parseJson<{ status: string }>(res);
   invalidateJobOptionsCache();
 }
 
 export async function fetchJobDetail(jobId: number): Promise<JobDetail> {
-  const res = await fetch(`${API_BASE}/api/v1/jobs/${jobId}`, {
-    headers: getAuthHeaders(),
-  });
+  const res = await authFetch(`${API_BASE}/api/v1/jobs/${jobId}`);
   return parseJson<JobDetail>(res);
 }
 
 export async function fetchJobReport(jobId: number): Promise<JobReportResponse> {
-  const res = await fetch(`${API_BASE}/api/v1/jobs/${jobId}/report`, {
-    headers: getAuthHeaders(),
-  });
+  const res = await authFetch(`${API_BASE}/api/v1/jobs/${jobId}/report`);
   return parseJson<JobReportResponse>(res);
 }

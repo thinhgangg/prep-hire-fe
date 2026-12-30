@@ -3,12 +3,14 @@ import { MapPin } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { deduplicateJobSkills, getAvatarInitials } from "@/utils/scoreMeta";
+import { getEmploymentTypeLabel, getJobLevelLabel } from "@/utils/uiLabels";
 
 export type SharedJobCardProps = {
   title: string;
   company: string;
   location?: string | null;
   level?: string | null;
+  employmentType?: string | null;
   skills?: string[];
   footer: ReactNode;
   selected?: boolean;
@@ -20,6 +22,7 @@ export function JobCard({
   company,
   location,
   level,
+  employmentType,
   skills = [],
   footer,
   selected = false,
@@ -27,6 +30,7 @@ export function JobCard({
 }: SharedJobCardProps) {
   const cleanLocation = (location || "").trim();
   const cleanLevel = (level || "").trim();
+  const cleanEmploymentType = (employmentType || "").trim();
   const dedupedSkills = deduplicateJobSkills(skills, cleanLocation, cleanLevel);
   const initials = getAvatarInitials(company || title, "JB");
 
@@ -68,7 +72,7 @@ export function JobCard({
           </div>
         </div>
 
-        {(cleanLocation || cleanLevel) && (
+        {(cleanLocation || cleanLevel || cleanEmploymentType) && (
           <div className="mt-3.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
             {cleanLocation && (
               <span className="inline-flex items-center gap-1">
@@ -79,9 +83,17 @@ export function JobCard({
             {cleanLevel && (
               <Badge
                 variant="outline"
-                className="whitespace-nowrap text-[11px] uppercase"
+                className="whitespace-nowrap text-[11px]"
               >
-                {cleanLevel}
+                {getJobLevelLabel(cleanLevel)}
+              </Badge>
+            )}
+            {cleanEmploymentType && (
+              <Badge
+                variant="secondary"
+                className="whitespace-nowrap text-[11px] font-normal"
+              >
+                {getEmploymentTypeLabel(cleanEmploymentType)}
               </Badge>
             )}
           </div>

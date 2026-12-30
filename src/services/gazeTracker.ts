@@ -25,12 +25,14 @@ import {
   type QuestionIntegrityInput,
   type SessionIntegritySummary,
 } from "@/utils/integrityRubric";
+import { getIntegrityRankLabel } from "@/utils/uiLabels";
 
 export const GAZE_RESULT_STORAGE_KEY = "prephire-gaze-result";
 
 export type GazePhase = "reading" | "thinking" | "answering";
 
 export type GazeEvent = {
+  eventId?: string;
   timestamp: string;
   title: string;
   description: string;
@@ -40,6 +42,9 @@ export type GazeEvent = {
   penalty?: number;
   direction?: string;
   snapshotUrl?: string;
+  clipPath?: string;
+  clipDurationSec?: number;
+  thumbnailPath?: string;
   questionIndex?: number;
   totalQuestions?: number;
   questionText?: string;
@@ -476,6 +481,7 @@ export type FrameClassification =
   | { kind: "SECOND_PERSON" };
 
 type ActiveEpisode = {
+  eventId?: string;
   behavior: IntegrityBehaviorType;
   direction: string;
   startSec: number;
@@ -486,7 +492,30 @@ type ActiveEpisode = {
   stage?: string;
   activity?: string;
   snapshotCaptured: boolean;
+  clipCaptured: boolean;
   snapshotUrl?: string;
+};
+
+export type ViolationStartNotification = {
+  eventId: string;
+  behavior: IntegrityBehaviorType;
+  direction: string;
+  startSec: number;
+  thresholdSec: number;
+};
+
+export type ViolationEndNotification = {
+  eventId: string;
+  behavior: IntegrityBehaviorType;
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+};
+
+export type AttachedClipMetadata = {
+  clipPath?: string;
+  clipDurationSec?: number;
+  thumbnailPath?: string;
 };
 
 type QuestionBucket = {
@@ -522,6 +551,13 @@ export class GazeSessionStateMachine {
   private currentContext: GazeContext = { questionIndex: 1, phase: "thinking" };
   private buckets = new Map<number, QuestionBucket>();
   private snapshotCount = 0;
+  private eventSeq = 0;
+  private clipMetaByEventId = new Map<string, AttachedClipMetadata>();
+
+  public onViolationThresholdCrossed?: (
+    info: ViolationStartNotification,
+  ) => boolean | void;
+  public onViolationEnded?: (info: ViolationEndNotification) => void;
 
   public reset(): void {
     this.totalFrames = 0;
@@ -539,6 +575,33 @@ export class GazeSessionStateMachine {
     this.recoveryStartSec = null;
     this.buckets.clear();
     this.snapshotCount = 0;
+    this.eventSeq = 0;
+    this.clipMetaByEventId.clear();
+  }
+
+  public attachClipMetadata(
+    eventId: string,
+    meta: AttachedClipMetadata,
+  ): void {
+    if (!eventId) return;
+    const merged: AttachedClipMetadata = {
+      ...this.clipMetaByEventId.get(eventId),
+      ...meta,
+    };
+    this.clipMetaByEventId.set(eventId, merged);
+
+    for (const bucket of this.buckets.values()) {
+      for (const ep of bucket.episodes) {
+        if (ep.eventId === eventId) {
+          ep.clipPath = merged.clipPath ?? ep.clipPath;
+          ep.clipDurationSec = merged.clipDurationSec ?? ep.clipDurationSec;
+          ep.thumbnailPath = merged.thumbnailPath ?? ep.thumbnailPath;
+          if (ep.clipPath || ep.thumbnailPath) {
+            ep.snapshotUrl = undefined;
+          }
+        }
+      }
+    }
   }
 
   public getPhase(): GazePhase {
@@ -705,6 +768,7 @@ export class GazeSessionStateMachine {
         stage: this.currentContext.stage,
         activity: this.currentContext.activity,
         snapshotCaptured: false,
+        clipCaptured: false,
       };
     }
 
@@ -712,15 +776,33 @@ export class GazeSessionStateMachine {
     if (
       this.activeEpisode &&
       !this.activeEpisode.snapshotCaptured &&
-      this.activeEpisode.durationSec >= rule.thresholdSec &&
-      captureSnapshot
+      this.activeEpisode.durationSec >= rule.thresholdSec
     ) {
       this.activeEpisode.snapshotCaptured = true;
-      if (this.snapshotCount < GAZE_CONFIG.MAX_SNAPSHOTS) {
-        const snap = captureSnapshot();
-        if (snap) {
-          this.activeEpisode.snapshotUrl = snap;
-          this.snapshotCount += 1;
+      this.eventSeq += 1;
+      const eventId = `ev_${String(this.eventSeq).padStart(2, "0")}_${Math.max(0, Math.round(this.activeEpisode.startSec))}s`;
+      this.activeEpisode.eventId = eventId;
+
+      const clipStarted = Boolean(
+        this.onViolationThresholdCrossed?.({
+          eventId,
+          behavior: this.activeEpisode.behavior,
+          direction: this.activeEpisode.direction,
+          startSec: this.activeEpisode.startSec,
+          thresholdSec: rule.thresholdSec,
+        }),
+      );
+      this.activeEpisode.clipCaptured = clipStarted;
+
+      // Skip inline base64 snapshot when ring-buffer violation clip recording is active;
+      // keep legacy snapshot fallback only when clip recording is unavailable.
+      if (!clipStarted && captureSnapshot) {
+        if (this.snapshotCount < GAZE_CONFIG.MAX_SNAPSHOTS) {
+          const snap = captureSnapshot();
+          if (snap) {
+            this.activeEpisode.snapshotUrl = snap;
+            this.snapshotCount += 1;
+          }
         }
       }
     }
@@ -778,11 +860,20 @@ export class GazeSessionStateMachine {
 
     const rule = INTEGRITY_RUBRIC.BEHAVIORS[ep.behavior];
     if (ep.durationSec >= rule.thresholdSec) {
+      const finalEndSec = Math.max(endSec, ep.lastSeenSec);
+      if (!ep.eventId) {
+        this.eventSeq += 1;
+        ep.eventId = `ev_${String(this.eventSeq).padStart(2, "0")}_${Math.max(0, Math.round(ep.startSec))}s`;
+      }
+      const attached = ep.eventId ? this.clipMetaByEventId.get(ep.eventId) : undefined;
+      const hasStorageMedia = Boolean(attached?.clipPath || attached?.thumbnailPath);
+
       const bucket = this.getOrCreateBucket(ep.questionIndex);
       bucket.episodes.push({
+        eventId: ep.eventId,
         behavior: ep.behavior,
         startSec: ep.startSec,
-        endSec: Math.max(endSec, ep.lastSeenSec),
+        endSec: finalEndSec,
         durationSec: ep.durationSec,
         timestamp: formatSec(ep.startSec),
         direction: ep.direction,
@@ -790,8 +881,21 @@ export class GazeSessionStateMachine {
         questionText: ep.questionText,
         stage: ep.stage,
         activity: ep.activity,
-        snapshotUrl: ep.snapshotUrl,
+        snapshotUrl: hasStorageMedia ? undefined : ep.snapshotUrl,
+        clipPath: attached?.clipPath,
+        clipDurationSec: attached?.clipDurationSec,
+        thumbnailPath: attached?.thumbnailPath,
       });
+
+      if (ep.clipCaptured && ep.eventId) {
+        this.onViolationEnded?.({
+          eventId: ep.eventId,
+          behavior: ep.behavior,
+          startSec: ep.startSec,
+          endSec: finalEndSec,
+          durationSec: ep.durationSec,
+        });
+      }
     }
   }
 
@@ -867,7 +971,13 @@ export class GazeSessionStateMachine {
 
     const events: GazeEvent[] = allViolations.map((v) => {
       const meta = describeEpisode(v);
+      const attached = v.eventId ? this.clipMetaByEventId.get(v.eventId) : undefined;
+      const clipPath = attached?.clipPath ?? v.clipPath;
+      const clipDurationSec = attached?.clipDurationSec ?? v.clipDurationSec;
+      const thumbnailPath = attached?.thumbnailPath ?? v.thumbnailPath;
+      const hasStorageMedia = Boolean(clipPath || thumbnailPath);
       return {
+        eventId: v.eventId,
         timestamp: v.timestamp,
         title: meta.title,
         description: meta.description,
@@ -876,7 +986,11 @@ export class GazeSessionStateMachine {
         behavior: v.behavior,
         penalty: v.penalty,
         direction: v.direction,
-        snapshotUrl: keptSnapshots.has(v) ? v.snapshotUrl : undefined,
+        snapshotUrl:
+          !hasStorageMedia && keptSnapshots.has(v) ? v.snapshotUrl : undefined,
+        clipPath,
+        clipDurationSec,
+        thumbnailPath,
         questionIndex: v.questionIndex,
         questionText: v.questionText,
         stage: v.stage,
@@ -896,7 +1010,7 @@ export class GazeSessionStateMachine {
       gaze_right_pct: rightPct,
       total_duration_seconds: Math.round(totalSec * 10) / 10,
       events,
-      summary: `Độ trung thực: ${integrity.overallScore}/100 (${integrity.rank}) · Hiện diện ${presencePct}%, nhìn thẳng ${straightPct}%, nhìn lệch ${awayPct}%`,
+      summary: `Độ trung thực: ${integrity.overallScore}/100 (${getIntegrityRankLabel(integrity.rank)}) · Hiện diện ${presencePct}%, nhìn thẳng ${straightPct}%, nhìn lệch ${awayPct}%`,
       integrity,
     };
   }
@@ -942,6 +1056,7 @@ export function persistedGazeToReportResult(
       questionIndex: ev.question_index ?? 1,
     });
     return {
+      eventId: ev.event_id || undefined,
       timestamp: ev.timestamp,
       title: desc.title,
       description: desc.description,
@@ -951,13 +1066,16 @@ export function persistedGazeToReportResult(
       penalty: (ev as any).penalty,
       direction: dir,
       snapshotUrl: ev.snapshot || undefined,
+      clipPath: ev.clip_path || undefined,
+      clipDurationSec: ev.clip_duration_sec ?? undefined,
+      thumbnailPath: ev.thumbnail_path || undefined,
       questionIndex: ev.question_index ?? undefined,
       questionText: ev.question_text ?? undefined,
     };
   });
 
   const summaryPrefix = integrity
-    ? `Độ trung thực: ${integrity.overallScore}/100 (${integrity.rank}) · `
+    ? `Độ trung thực: ${integrity.overallScore}/100 (${getIntegrityRankLabel(integrity.rank)}) · `
     : "";
 
   return {
@@ -1077,6 +1195,24 @@ export class ClientGazeTracker {
 
   private sessionStartTime = 0;
   private lastDetectMs = 0;
+
+  public onViolationStart?: (info: ViolationStartNotification) => boolean | void;
+  public onViolationEnd?: (info: ViolationEndNotification) => void;
+
+  public attachClipMetadata(
+    eventId: string,
+    meta: AttachedClipMetadata,
+  ): void {
+    this.machine.attachClipMetadata(eventId, meta);
+  }
+
+  public flushActiveEpisode(): void {
+    const elapsedSec =
+      this.sessionStartTime > 0
+        ? (performance.now() - this.sessionStartTime) / 1000
+        : 0;
+    this.machine.commitActiveEpisode(elapsedSec);
+  }
 
   public onStateUpdate?: (state: {
     status:
@@ -1209,6 +1345,9 @@ export class ClientGazeTracker {
     this.sessionStartTime = performance.now();
     this.lastDetectMs = 0;
     this.resetCalibrationAndState();
+    this.machine.onViolationThresholdCrossed = (info) =>
+      this.onViolationStart?.(info);
+    this.machine.onViolationEnded = (info) => this.onViolationEnd?.(info);
 
     if (typeof document !== "undefined") {
       document.removeEventListener(
@@ -1299,33 +1438,35 @@ export class ClientGazeTracker {
     const targetSessionId = explicitSessionId || this.context.sessionId;
     this.lastLoggedStateKey = null;
 
-    console.groupCollapsed(
-      `[GazeLog] Tổng kết phiên (${result.total_duration_seconds}s) | Độ trung thực: ${result.integrity?.overallScore ?? "N/A"} (${result.integrity?.rank ?? "N/A"})`,
-    );
-    console.log("Tóm tắt:", result.summary);
-    console.log("Thống kê khung hình:", {
-      total_frames: result.total_frames,
-      face_frames: result.face_frames,
-      face_presence_pct: result.face_presence_pct,
-      looking_straight_pct: result.looking_straight_pct,
-      looking_away_pct: result.looking_away_pct,
-      not_detected_pct: result.not_detected_pct,
-    });
-    if (result.events.length > 0) {
-      console.table(
-        result.events.map((ev) => ({
-          "Thời điểm": ev.timestamp,
-          "Câu": ev.questionIndex ?? "-",
-          "Hành vi": ev.title,
-          "Hướng": ev.direction ?? "-",
-          "Thời lượng (s)": ev.duration,
-          "Trừ điểm": ev.penalty ?? 0,
-        })),
+    if (import.meta.env.DEV) {
+      console.groupCollapsed(
+        `[GazeLog] Tổng kết phiên (${result.total_duration_seconds}s) | Độ trung thực: ${result.integrity?.overallScore ?? "N/A"} (${result.integrity?.rank ?? "N/A"})`,
       );
-    } else {
-      console.log("Không ghi nhận sự kiện vi phạm hướng nhìn nào.");
+      console.log("Tóm tắt:", result.summary);
+      console.log("Thống kê khung hình:", {
+        total_frames: result.total_frames,
+        face_frames: result.face_frames,
+        face_presence_pct: result.face_presence_pct,
+        looking_straight_pct: result.looking_straight_pct,
+        looking_away_pct: result.looking_away_pct,
+        not_detected_pct: result.not_detected_pct,
+      });
+      if (result.events.length > 0) {
+        console.table(
+          result.events.map((ev) => ({
+            "Thời điểm": ev.timestamp,
+            "Câu": ev.questionIndex ?? "-",
+            "Hành vi": ev.title,
+            "Hướng": ev.direction ?? "-",
+            "Thời lượng (s)": ev.duration,
+            "Trừ điểm": ev.penalty ?? 0,
+          })),
+        );
+      } else {
+        console.log("Không ghi nhận sự kiện vi phạm hướng nhìn nào.");
+      }
+      console.groupEnd();
     }
-    console.groupEnd();
 
     if (targetSessionId) {
       try {
@@ -1357,6 +1498,7 @@ export class ClientGazeTracker {
         gaze_right_pct: result.camera_active ? (result.gaze_right_pct ?? 0) : null,
         gaze_away_pct: result.camera_active ? result.looking_away_pct : null,
         gaze_events: result.events.slice(0, 50).map((ev) => ({
+          event_id: ev.eventId || null,
           timestamp: ev.timestamp,
           direction:
             ev.direction ||
@@ -1368,7 +1510,10 @@ export class ClientGazeTracker {
           duration: ev.duration,
           behavior: ev.behavior || null,
           penalty: ev.penalty ?? null,
-          snapshot: ev.snapshotUrl || null,
+          snapshot: ev.clipPath || ev.thumbnailPath ? null : (ev.snapshotUrl || null),
+          clip_path: ev.clipPath || null,
+          clip_duration_sec: ev.clipDurationSec ?? null,
+          thumbnail_path: ev.thumbnailPath || null,
           question_index: ev.questionIndex ?? null,
           question_text: ev.questionText ?? null,
         })),
@@ -1538,9 +1683,11 @@ export class ClientGazeTracker {
               )
             : 0;
         this.isCalibrated = true;
-        console.info(
-          `[GazeLog] Hiệu chuẩn hoàn tất (${n} khung hình) | baselineYaw=${this.baselineYaw.toFixed(3)}, baselinePitch=${this.baselinePitch.toFixed(3)}`,
-        );
+        if (import.meta.env.DEV) {
+          console.info(
+            `[GazeLog] Hiệu chuẩn hoàn tất (${n} khung hình) | baselineYaw=${this.baselineYaw.toFixed(3)}, baselinePitch=${this.baselinePitch.toFixed(3)}`,
+          );
+        }
       }
 
       this.machine.step({ kind: "CALIBRATING" }, currentTimeSec);
@@ -1613,9 +1760,11 @@ export class ClientGazeTracker {
     const secs = Math.floor(Math.max(0, timeSec) % 60);
     const ts = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
     const dirPart = direction ? ` (${direction})` : "";
-    console.log(
-      `[GazeLog][${ts}] Câu ${this.context.questionIndex ?? 1} [${this.context.phase ?? "answering"}] -> ${status}${dirPart}`,
-    );
+    if (import.meta.env.DEV) {
+      console.log(
+        `[GazeLog][${ts}] Câu ${this.context.questionIndex ?? 1} [${this.context.phase ?? "answering"}] -> ${status}${dirPart}`,
+      );
+    }
   }
 }
 

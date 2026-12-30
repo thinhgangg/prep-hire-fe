@@ -4,12 +4,33 @@ import {
   AUTH_ROLE_KEY,
   AUTH_TOKEN_KEY,
   AUTH_USER_KEY,
+  TOKEN_REFRESHED_EVENT,
   UNAUTHORIZED_EVENT,
   clearAllUserScopedCaches,
   getAuthToken,
+  getRefreshToken,
+  notifyTokenRefreshed,
+  setAuthTokens,
 } from "../services/authStorage";
+import { authFetch } from "../services/authFetch";
 import { invalidateSessionsCache } from "../services/interviewApi";
 import { invalidateJobOptionsCache } from "../services/jobApi";
+import { ApiHttpError, formatFriendlyHttpError } from "../utils/uiLabels";
+
+const NETWORK_UNAVAILABLE_MSG =
+  "Không thể kết nối đến máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.";
+
+async function safeRequest(
+  fetcher: typeof fetch,
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  try {
+    return await fetcher(input, init);
+  } catch {
+    throw new ApiHttpError(NETWORK_UNAVAILABLE_MSG, 0);
+  }
+}
 
 const API_BASE = (
   import.meta.env.VITE_API_BASE_URL ||
@@ -64,7 +85,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(loadInitialUser);
   const [authLoading, setAuthLoading] = useState<boolean>(() => {
     const token = getAuthToken();
-    return Boolean(token && !token.startsWith("mock-token-") && !loadInitialUser());
+    const refreshToken = getRefreshToken();
+    if (token && token.startsWith("mock-token-")) return false;
+    return Boolean((token || refreshToken) && !loadInitialUser());
   });
 
   const saveUser = useCallback((u: AuthUser | null) => {
@@ -92,44 +115,69 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    const refreshToken = getRefreshToken();
+    void fetch(`${API_BASE}/api/v1/auth/logout`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(refreshToken ? { refresh_token: refreshToken } : {}),
+    }).catch(() => {});
     saveUser(null);
   }, [saveUser]);
 
-  // Listen for global 401 unauthorized events from any API client
+  // Listen for global 401 unauthorized and silent token-refresh events from any API client
   useEffect(() => {
     const onUnauthorized = () => {
       saveUser(null);
     };
+    const onTokenRefreshed = (ev: Event) => {
+      const nextToken = (ev as CustomEvent<{ accessToken?: string }>).detail
+        ?.accessToken;
+      if (!nextToken) return;
+      setUser((prev) => {
+        if (!prev) return prev;
+        const updated = { ...prev, token: nextToken };
+        try {
+          sessionStorage.setItem(AUTH_USER_KEY, JSON.stringify(updated));
+          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(updated));
+        } catch {}
+        return updated;
+      });
+    };
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
-    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    window.addEventListener(TOKEN_REFRESHED_EVENT, onTokenRefreshed);
+    return () => {
+      window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+      window.removeEventListener(TOKEN_REFRESHED_EVENT, onTokenRefreshed);
+    };
   }, [saveUser]);
 
-  // Verify stored JWT on app mount (reads both sessionStorage and localStorage)
+  // Verify stored JWT on app mount (auto-refreshes transparently if access token expired)
   useEffect(() => {
     const token = getAuthToken();
-    if (!token) {
+    const refreshToken = getRefreshToken();
+    if (!token && !refreshToken) {
       setAuthLoading(false);
       return;
     }
-    if (token.startsWith("mock-token-")) {
+    if (token && token.startsWith("mock-token-")) {
       saveUser(null);
       setAuthLoading(false);
       return;
     }
 
     let cancelled = false;
-    fetch(`${API_BASE}/api/v1/auth/me`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
+    authFetch(`${API_BASE}/api/v1/auth/me`)
       .then(async (res) => {
         if (cancelled) return;
-        if (res.status === 401) {
+        if (res.status === 401 || res.status === 403) {
           saveUser(null);
           return;
         }
         if (!res.ok) return;
         const data = await res.json();
         if (cancelled || !data) return;
+        const activeToken = getAuthToken() || token || undefined;
         const verifiedUser: AuthUser = {
           id: data.id,
           user_id_num: data.user_id_num,
@@ -137,7 +185,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           name: data.name,
           email: data.email,
           role: data.role as UserRole,
-          token,
+          token: activeToken,
           avatar: data.avatar,
           phone: data.phone,
           current_role: data.current_role,
@@ -162,19 +210,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     password: string,
   ): Promise<AuthUser> => {
     const trimmedUser = username.trim();
-    const res = await fetch(`${API_BASE}/api/v1/auth/login`, {
+    const res = await safeRequest(fetch, `${API_BASE}/api/v1/auth/login`, {
       method: "POST",
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: trimmedUser, password }),
     });
 
     if (!res.ok) {
-      let errorMsg = "Đăng nhập không thành công";
+      let detail: string | null = null;
       try {
         const err = await res.json();
-        if (err.detail) errorMsg = err.detail;
+        if (err?.detail) detail = String(err.detail);
       } catch {}
-      throw new Error(errorMsg);
+      throw new ApiHttpError(
+        formatFriendlyHttpError(
+          res.status,
+          detail || (res.status < 500 ? "Tên đăng nhập hoặc mật khẩu không chính xác." : null),
+        ),
+        res.status,
+      );
     }
 
     const data = await res.json();
@@ -182,6 +237,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearAllUserScopedCaches();
     invalidateSessionsCache();
     invalidateJobOptionsCache();
+    setAuthTokens(data.access_token, data.refresh_token);
 
     const authUser: AuthUser = {
       id: data.user.id,
@@ -206,8 +262,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     name?: string,
   ): Promise<AuthUser> => {
     const trimmedEmail = email.trim();
-    const res = await fetch(`${API_BASE}/api/v1/auth/register`, {
+    const res = await safeRequest(fetch, `${API_BASE}/api/v1/auth/register`, {
       method: "POST",
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         email: trimmedEmail,
@@ -217,18 +274,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     if (!res.ok) {
-      let errorMsg = "Đăng ký không thành công";
+      let detail: string | null = null;
       try {
         const err = await res.json();
-        if (err.detail) errorMsg = err.detail;
+        if (err?.detail) detail = String(err.detail);
       } catch {}
-      throw new Error(errorMsg);
+      throw new ApiHttpError(
+        formatFriendlyHttpError(
+          res.status,
+          detail || (res.status < 500 ? "Không thể tạo tài khoản. Vui lòng kiểm tra lại thông tin." : null),
+        ),
+        res.status,
+      );
     }
 
     const data = await res.json();
     clearAllUserScopedCaches();
     invalidateSessionsCache();
     invalidateJobOptionsCache();
+    setAuthTokens(data.access_token, data.refresh_token);
 
     const authUser: AuthUser = {
       id: data.user.id,
@@ -254,35 +318,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     location?: string;
     email?: string;
   }): Promise<AuthUser> => {
-    const token = user?.token || getAuthToken();
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
-
-    const res = await fetch(`${API_BASE}/api/v1/auth/profile`, {
+    const res = await safeRequest(authFetch, `${API_BASE}/api/v1/auth/profile`, {
       method: "PUT",
-      headers,
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
     });
 
     if (res.status === 401) {
       saveUser(null);
-      throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      throw new ApiHttpError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.", 401);
     }
 
     if (!res.ok) {
-      let errDetail = "Không thể cập nhật hồ sơ";
+      let detail: string | null = null;
       try {
         const err = await res.json();
-        if (err.detail) errDetail = err.detail;
+        if (err?.detail) detail = String(err.detail);
       } catch {}
-      throw new Error(errDetail);
+      throw new ApiHttpError(formatFriendlyHttpError(res.status, detail), res.status);
     }
 
     const updatedUser = await res.json();
+    const activeToken = getAuthToken() || user?.token || undefined;
     const authUser: AuthUser = {
       id: updatedUser.id,
       user_id_num: updatedUser.user_id_num,
@@ -290,7 +347,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       name: updatedUser.name,
       email: updatedUser.email,
       role: updatedUser.role as UserRole,
-      token: token || undefined,
+      token: activeToken,
       avatar: updatedUser.avatar,
       phone: updatedUser.phone,
       current_role: updatedUser.current_role,
@@ -304,13 +361,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     currentPassword: string,
     newPassword: string,
   ): Promise<void> => {
-    const token = user?.token || getAuthToken();
-    const res = await fetch(`${API_BASE}/api/v1/auth/change-password`, {
+    const res = await safeRequest(authFetch, `${API_BASE}/api/v1/auth/change-password`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         current_password: currentPassword,
         new_password: newPassword,
@@ -319,17 +373,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (res.status === 401) {
       saveUser(null);
-      throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      throw new ApiHttpError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.", 401);
     }
 
     if (!res.ok) {
-      let errDetail = "Không thể đổi mật khẩu";
+      let detail: string | null = null;
       try {
         const err = await res.json();
-        if (err.detail) errDetail = err.detail;
+        if (err?.detail) detail = String(err.detail);
       } catch {}
-      throw new Error(errDetail);
+      throw new ApiHttpError(formatFriendlyHttpError(res.status, detail), res.status);
     }
+
+    try {
+      const body = await res.json();
+      if (body?.access_token) {
+        setAuthTokens(body.access_token, body.refresh_token);
+        notifyTokenRefreshed(body.access_token);
+      }
+    } catch {}
   };
 
   return (

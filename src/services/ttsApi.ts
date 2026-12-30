@@ -1,4 +1,6 @@
-import { getAuthHeaders, notifyUnauthorized } from "./authStorage";
+import { authFetch } from "./authFetch";
+import { notifyUnauthorized } from "./authStorage";
+import { formatFriendlyHttpError } from "../utils/uiLabels";
 
 const TTS_API_BASE = (
   import.meta.env.VITE_BE_URL ||
@@ -45,9 +47,9 @@ export async function speakQuestion(
 
   const controller = new AbortController();
   activeController = controller;
-  const response = await fetch(`${TTS_API_BASE}/api/v1/tts/speech`, {
+  const response = await authFetch(`${TTS_API_BASE}/api/v1/tts/speech`, {
     method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text: normalized }),
     signal: controller.signal,
   });
@@ -55,12 +57,12 @@ export async function speakQuestion(
     notifyUnauthorized();
   }
   if (!response.ok) {
-    let message = `TTS HTTP ${response.status}`;
+    let detail: string | null = null;
     try {
       const body = await response.json();
-      message = typeof body.detail === "string" ? body.detail : message;
+      detail = typeof body.detail === "string" ? body.detail : null;
     } catch {}
-    throw new Error(message);
+    throw new Error(formatFriendlyHttpError(response.status, detail));
   }
 
   const blob = await response.blob();

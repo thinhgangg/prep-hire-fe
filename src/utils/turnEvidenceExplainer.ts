@@ -68,15 +68,10 @@ export type TurnEvaluationReport = {
   contributionSummary: string;
 };
 
-const STAGE_LABELS: Record<string, string> = {
-  introduction: "Mở đầu & Giao tiếp",
-  cv_evidence: "Kiểm chứng hồ sơ CV",
-  technical: "Chuyên môn kỹ thuật",
-  problem_solving: "Tình huống & Giải quyết vấn đề",
-  behavioral: "Hành vi & Thích ứng",
-  closing: "Tổng kết & Mức độ sẵn sàng",
-  follow_up: "Đào sâu bằng chứng",
-};
+import {
+  getCompetencyLabel,
+  getInterviewStageLabel,
+} from "./uiLabels";
 
 const COMPETENCY_META: Record<
   string,
@@ -111,7 +106,7 @@ const COMPETENCY_META: Record<
     ),
   },
   role_relevance: {
-    label: "Độ phù hợp công việc (JD)",
+    label: "Độ phù hợp vị trí tuyển dụng",
     mappedKey: "role_relevance",
     weightPct: Math.round(
       (EXPORTED_OVERALL_WEIGHTS.role_relevance || 0.15) * 100,
@@ -463,15 +458,15 @@ function criterionReason(
           : "Chưa trình bày được nguyên lý hoặc công cụ kỹ thuật chính xác.";
     case "expected_signal_coverage":
       return score5 >= 3.8
-        ? "Bao phủ phần lớn các ý kỳ vọng trong rubric của câu hỏi."
+        ? "Bao phủ phần lớn các ý trọng tâm kỳ vọng của câu hỏi."
         : score5 >= 2.8
-          ? "Đáp ứng được một số tín hiệu nền tảng, còn khuyết các ý phân hóa chiều sâu."
-          : "Bỏ sót nhiều tín hiệu quan trọng mà câu hỏi yêu cầu làm rõ.";
+          ? "Đáp ứng được một số ý nền tảng, còn thiếu các điểm phân hóa chiều sâu."
+          : "Bỏ sót nhiều ý quan trọng mà câu hỏi yêu cầu làm rõ.";
     case "reasoning_quality":
       return score5 >= 3.8
         ? "Lập luận có trình tự nguyên nhân – hành động – kết quả rõ ràng."
         : score5 >= 2.8
-          ? "Có diễn giải luồng thực hiện nhưng thiếu phân tích lý do chọn giải pháp (trade-off)."
+          ? "Có diễn giải luồng thực hiện nhưng thiếu phân tích lý do và đánh đổi khi chọn giải pháp."
           : "Lập luận rời rạc, chưa giải thích được cách tiếp cận bài toán.";
     case "evidence_quality":
       return score5 >= 3.8
@@ -487,12 +482,12 @@ function criterionReason(
           : "Câu trả lời quá ngắn hoặc đứt quãng, khó nắm bắt ý chính.";
     case "consistency":
       return score5 >= 3.8
-        ? "Thông tin trả lời nhất quán với định hướng kỹ năng trong CV và JD."
+        ? "Thông tin trả lời nhất quán với hồ sơ cá nhân và yêu cầu vị trí."
         : score5 >= 2.8
-          ? "Tương đối khớp bối cảnh chung nhưng chưa liên kết chặt với dự án đã ghi trong CV."
+          ? "Tương đối khớp bối cảnh chung nhưng chưa liên kết chặt với dự án đã ghi trong hồ sơ."
           : "Thiếu sự nhất quán hoặc chưa đối chiếu được với kinh nghiệm trong hồ sơ.";
     default:
-      return "Đánh giá tự động từ mô hình học máy đa tiêu chí.";
+      return "Đánh giá tự động theo bộ tiêu chí năng lực.";
   }
 }
 
@@ -527,8 +522,7 @@ export function explainTurnEvaluation(
     isNonAnswer(rawAns);
 
   const stageCode = (input.stage || "technical").trim().toLowerCase();
-  const stageLabel =
-    STAGE_LABELS[stageCode] || input.stage || "Phỏng vấn chuyên môn";
+  const stageLabel = getInterviewStageLabel(input.stage, "Chuyên môn kỹ thuật");
   const compKey = inferCompetencyFromStage(input.stage, input.criterion);
   const compMeta =
     COMPETENCY_META[compKey] || COMPETENCY_META.technical_knowledge;
@@ -653,7 +647,7 @@ export function explainTurnEvaluation(
   let verdictLabel = "Khá · Đạt yêu cầu cơ bản";
   let verdictTone: TurnEvaluationReport["verdictTone"] = "sky";
   if (isHallucination) {
-    verdictLabel = "Không đạt · Nhiễu thu âm / Phụ đề tự động (ASR)";
+    verdictLabel = "Không đạt · Lỗi thu âm / Nhiễu âm thanh";
     verdictTone = "red";
   } else if (isOffTopic) {
     verdictLabel = "Không đạt · Nội dung lạc đề / Không liên quan";
@@ -697,7 +691,7 @@ export function explainTurnEvaluation(
               : "Yếu";
       return {
         key,
-        label: MICRO_CRITERIA_META[key]?.label || key,
+        label: MICRO_CRITERIA_META[key]?.label || getCompetencyLabel(key),
         score5: Math.round(s5 * 100) / 100,
         score100: s100,
         weightPct: wPct,
@@ -722,9 +716,9 @@ export function explainTurnEvaluation(
     limitationEvidences.push({
       kind: "limitation",
       quote: truncateQuote(rawAns),
-      criterionTag: "Lỗi thu âm / Nhiễu phụ đề ASR · 0/100",
+      criterionTag: "Lỗi thu âm / Nhiễu âm thanh · 0/100",
       explanation:
-        "Văn bản ghi nhận là mẫu nhiễu phụ đề tự động của hệ thống nhận diện giọng nói (Whisper ASR hallucination khi micro im lặng hoặc có tạp âm) và không chứa bất kỳ nội dung chuyên môn nào liên quan đến câu hỏi.",
+        "Bản ghi nhận được là nhiễu âm thanh tự động khi micro im lặng hoặc có tạp âm nền và không chứa nội dung chuyên môn liên quan đến câu hỏi.",
     });
   } else if (isOffTopic) {
     limitationEvidences.push({
@@ -732,7 +726,7 @@ export function explainTurnEvaluation(
       quote: truncateQuote(rawAns),
       criterionTag: "Lạc đề hoàn toàn · 0/100",
       explanation:
-        "Câu trả lời hoàn toàn không liên quan đến nội dung câu hỏi, không chứa thuật ngữ chuyên môn hay bất kỳ tín hiệu kỳ vọng nào trong rubric nên nhận mức điểm sàn.",
+        "Câu trả lời hoàn toàn không liên quan đến nội dung câu hỏi, không đề cập kiến thức chuyên môn hay ý trọng tâm kỳ vọng nên nhận mức điểm sàn.",
     });
   } else if (refused) {
     limitationEvidences.push({
@@ -807,9 +801,9 @@ export function explainTurnEvaluation(
       ) {
         positiveEvidences.push({
           kind: "note",
-          criterionTag: "Khử thiên vị văn nói ASR (Debiased Scorer)",
+          criterionTag: "Tự động chuẩn hóa phát âm chuyên ngành",
           explanation:
-            "Câu trả lời có một số từ nhiễu phát âm khi chuyển giọng nói sang văn bản (VD: 'guest post boot delete' → GET/POST/PUT/DELETE, 'CROD' → CRUD); mô hình đã khử thiên vị văn nói nên vẫn ghi nhận đúng bản chất kỹ thuật mà không trừ điểm lỗi chính tả âm thanh.",
+            "Câu trả lời có một vài từ bị nhận diện lệch phát âm khi chuyển giọng nói sang văn bản; hệ thống đã tự động hiểu đúng thuật ngữ kỹ thuật để không trừ điểm lỗi chính tả âm thanh.",
         });
       }
     }
@@ -828,7 +822,7 @@ export function explainTurnEvaluation(
         criterionTag: `Bằng chứng thực tiễn · ${evScore.toFixed(2)}/5,0`,
         explanation: hasMetrics
           ? "Đã có số liệu sơ bộ nhưng thiếu tên tình huống thực tế và vai trò xử lý trực tiếp của cá nhân."
-          : "Câu trả lời dừng ở mức mô tả khái quát, thiếu dẫn chứng tình huống thực tế định danh và chưa có số liệu đo lường kết quả (metrics, thời gian, phản hồi cụ thể).",
+          : "Câu trả lời dừng ở mức mô tả khái quát, thiếu dẫn chứng tình huống thực tế và chưa có số liệu đo lường kết quả (tỷ lệ cải thiện, thời gian, phản hồi cụ thể).",
       });
     }
 
@@ -865,7 +859,7 @@ export function explainTurnEvaluation(
   const lowCrit = [...criteriaBreakdown].sort((a, b) => a.score5 - b.score5)[0];
 
   const verdictSummary = isHallucination
-    ? "Nội dung ghi nhận là chuỗi nhiễu phụ đề tự động (ASR hallucination), hoàn toàn không phải câu trả lời chuyên môn cho câu hỏi nên nhận 0/100 điểm."
+    ? "Nội dung ghi nhận là nhiễu âm thanh tự động, không phải câu trả lời chuyên môn cho câu hỏi nên nhận 0/100 điểm."
     : isOffTopic
       ? `Câu trả lời (${wordCount} từ) hoàn toàn lạc đề, không đề cập tới khái niệm hay tín hiệu kỳ vọng của câu hỏi nên nhận 0/100 điểm.`
       : refused

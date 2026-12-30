@@ -4,7 +4,6 @@ import {
   BarChart3,
   BriefcaseBusiness,
   CircleHelp,
-  FileText,
   LayoutDashboard,
   LogOut,
   Settings,
@@ -18,6 +17,7 @@ import { useAuth } from "@/auth/AuthContext";
 import { BrandLogo } from "@/components/BrandLogo";
 import { cn } from "@/lib/utils";
 import { getAvatarInitials } from "@/utils/scoreMeta";
+import { getUserRoleLabel } from "@/utils/uiLabels";
 
 export type SidebarRole = "user" | "admin";
 
@@ -52,18 +52,44 @@ const USER_SECTIONS: MenuSection[] = [
   },
 ];
 
-const ADMIN_SECTIONS: MenuSection[] = [
+const HR_SECTIONS: MenuSection[] = [
   {
-    label: "KHÔNG GIAN LÀM VIỆC",
+    label: "TUYỂN DỤNG",
     items: [
       { id: "dashboard", label: "Tổng quan", icon: LayoutDashboard },
-      { id: "jobs", label: "Công việc", icon: BriefcaseBusiness },
+      {
+        id: "jobs",
+        label: "Tin tuyển dụng",
+        icon: BriefcaseBusiness,
+        matchKeys: ["jobs", "reports", "report"],
+      },
+      { id: "candidates", label: "Kho ứng viên", icon: Users },
+    ],
+  },
+  {
+    label: "TÀI KHOẢN",
+    items: [
+      { id: "settings", label: "Cài đặt", icon: Settings },
+      { id: "help", label: "Trung tâm hỗ trợ", icon: CircleHelp },
+    ],
+  },
+];
+
+const ADMIN_SECTIONS: MenuSection[] = [
+  {
+    label: "VẬN HÀNH & KIỂM SOÁT",
+    items: [
+      { id: "dashboard", label: "Tổng quan", icon: LayoutDashboard },
+      { id: "jobs", label: "Tin tuyển dụng", icon: BriefcaseBusiness },
       {
         id: "interviews",
-        label: "Phỏng vấn",
+        label: "Phiên phỏng vấn",
         icon: Video,
         matchKeys: [
           "interviews",
+          "reports",
+          "report",
+          "candidates",
           "start",
           "analysis",
           "device",
@@ -71,17 +97,10 @@ const ADMIN_SECTIONS: MenuSection[] = [
           "processing",
         ],
       },
-      { id: "candidates", label: "Ứng viên", icon: Users },
-      {
-        id: "reports",
-        label: "Báo cáo",
-        icon: FileText,
-        matchKeys: ["reports", "report"],
-      },
     ],
   },
   {
-    label: "QUẢN LÝ",
+    label: "QUẢN TRỊ NỀN TẢNG",
     items: [
       { id: "accounts", label: "Tài khoản", icon: Shield },
       { id: "system", label: "Hệ thống", icon: Activity },
@@ -111,34 +130,21 @@ export function AppSidebar({
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
-  const baseSections =
-    navSections || (role === "admin" ? ADMIN_SECTIONS : USER_SECTIONS);
   const sections =
-    role === "admin" && user?.role !== "ADMIN"
-      ? baseSections
-          .map((sec) => ({
-            ...sec,
-            items: sec.items.filter(
-              (item) => item.id !== "accounts" && item.id !== "system",
-            ),
-          }))
-          .filter((sec) => sec.items.length > 0)
-      : baseSections;
+    navSections ||
+    (role === "user"
+      ? USER_SECTIONS
+      : user?.role === "HR"
+        ? HR_SECTIONS
+        : ADMIN_SECTIONS);
 
-  const displayName =
-    user?.name ||
-    (role === "admin"
-      ? user?.role === "HR"
-        ? "Nhà tuyển dụng"
-        : "Quản trị viên"
-      : "Ứng viên");
-
-  const roleSubtitle =
-    role === "admin"
-      ? user?.role === "HR"
-        ? "Nhà tuyển dụng"
-        : "Quản trị viên"
+  const roleSubtitle = user?.role
+    ? getUserRoleLabel(user.role)
+    : role === "admin"
+      ? "Quản trị viên"
       : "Ứng viên";
+
+  const displayName = user?.name || roleSubtitle;
 
   const initials = getAvatarInitials(
     displayName,

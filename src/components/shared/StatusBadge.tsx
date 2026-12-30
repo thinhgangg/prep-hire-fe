@@ -3,8 +3,10 @@ import { cn } from "@/lib/utils";
 
 export type UnifiedStatus =
   | "completed"
+  | "in_progress"
   | "incomplete"
   | "open"
+  | "draft"
   | "closed"
   | "high"
   | "medium"
@@ -15,8 +17,10 @@ const STATUS_CONFIG: Record<
   { label: string; variant: BadgeProps["variant"] }
 > = {
   completed: { label: "Hoàn thành", variant: "success" },
+  in_progress: { label: "Đang thực hiện", variant: "warning" },
   incomplete: { label: "Chưa hoàn thành", variant: "warning" },
-  open: { label: "Đang mở", variant: "success" },
+  open: { label: "Đang tuyển", variant: "success" },
+  draft: { label: "Bản nháp", variant: "secondary" },
   closed: { label: "Đã đóng", variant: "secondary" },
   high: { label: "Phù hợp cao", variant: "success" },
   medium: { label: "Cần xem xét", variant: "warning" },
