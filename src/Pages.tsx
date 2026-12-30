@@ -2656,6 +2656,7 @@ export function InterviewRoom({ go }: Props) {
     setEvaluating(true);
     try {
       await finalizeAndUploadSessionVideo();
+      await clientGazeTracker.stopAndPersist(sessionId);
     } finally {
       cleanupMedia();
       setEvaluating(false);
