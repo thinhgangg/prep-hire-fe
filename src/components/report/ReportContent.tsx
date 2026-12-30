@@ -18,6 +18,7 @@ import {
   MessageSquare,
   Quote,
   Save,
+  ShieldAlert,
   SlidersHorizontal,
   Sparkles,
   Star,
@@ -53,7 +54,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  getInterviewSessionById,
+  fetchInterviewSessionDetail,
   getSessionReview,
   invalidateSessionsCache,
   loadInterviewSession,
@@ -157,10 +158,19 @@ export function ReportContent({
   const { user } = useAuth();
   const basePath = getStaffBasePath(user?.role);
   const [tab, setTab] = useState("Tổng quan");
-  const [session, setSession] = useState<InterviewSession | null>(
-    propSession || loadInterviewSession(sessionId),
+  const hasExplicitSessionId = Boolean(sessionId && sessionId !== "latest");
+  const [session, setSession] = useState<InterviewSession | null>(() => {
+    if (propSession) return propSession;
+    if (hasExplicitSessionId) return null;
+    return loadInterviewSession(sessionId);
+  });
+  const [loadingSession, setLoadingSession] = useState<boolean>(
+    () => !propSession && hasExplicitSessionId,
   );
-  const [loadingSession, setLoadingSession] = useState(false);
+  const [sessionError, setSessionError] = useState<{
+    status: number;
+    message: string;
+  } | null>(null);
 
   // HR Review state (persisted in PostgreSQL)
   const [shortlisted, setShortlisted] = useState<boolean>(
@@ -195,6 +205,7 @@ export function ReportContent({
   useEffect(() => {
     let mounted = true;
     setTab("Tổng quan");
+    setSessionError(null);
     setShortlisted(Boolean(propSession?.review?.shortlisted));
     setDecision(propSession?.review?.decision || "pending");
     setHrNotes(propSession?.review?.hr_notes || "");
@@ -211,32 +222,64 @@ export function ReportContent({
       ),
     );
     if (propSession) {
-      setSession(propSession);
+      if (
+        candidateView &&
+        user?.user_id_num != null &&
+        propSession.user_id != null &&
+        propSession.user_id !== user.user_id_num
+      ) {
+        setSession(null);
+        setSessionError({
+          status: 403,
+          message: "Bạn không có quyền truy cập kết quả phỏng vấn này.",
+        });
+      } else {
+        setSession(propSession);
+      }
+      setLoadingSession(false);
       return;
     }
     if (sessionId && sessionId !== "latest") {
       setSession(null);
       setLoadingSession(true);
-      getInterviewSessionById(sessionId)
-        .then((fetched) => {
-          if (mounted && fetched) {
-            setSession(fetched);
-            if (fetched.review) {
-              setShortlisted(Boolean(fetched.review.shortlisted));
-              setDecision(fetched.review.decision || "pending");
-              setHrNotes(fetched.review.hr_notes || "");
-              setOverrideScore(
-                fetched.review.override_score != null
-                  ? String(fetched.review.override_score)
-                  : "",
-              );
-              setOverrideReason(fetched.review.override_reason || "");
-              if (
-                fetched.review.override_score != null ||
-                fetched.review.override_reason
-              ) {
-                setShowOverrideEditor(true);
-              }
+      fetchInterviewSessionDetail(sessionId)
+        .then((res) => {
+          if (!mounted) return;
+          if (!res.ok) {
+            setSession(null);
+            setSessionError({ status: res.status, message: res.error });
+            return;
+          }
+          const fetched = res.session;
+          if (
+            candidateView &&
+            user?.user_id_num != null &&
+            fetched.user_id != null &&
+            fetched.user_id !== user.user_id_num
+          ) {
+            setSession(null);
+            setSessionError({
+              status: 403,
+              message: "Bạn không có quyền truy cập kết quả phỏng vấn này.",
+            });
+            return;
+          }
+          setSession(fetched);
+          if (fetched.review) {
+            setShortlisted(Boolean(fetched.review.shortlisted));
+            setDecision(fetched.review.decision || "pending");
+            setHrNotes(fetched.review.hr_notes || "");
+            setOverrideScore(
+              fetched.review.override_score != null
+                ? String(fetched.review.override_score)
+                : "",
+            );
+            setOverrideReason(fetched.review.override_reason || "");
+            if (
+              fetched.review.override_score != null ||
+              fetched.review.override_reason
+            ) {
+              setShowOverrideEditor(true);
             }
           }
         })
@@ -244,16 +287,37 @@ export function ReportContent({
           if (mounted) setLoadingSession(false);
         });
     } else {
-      setSession(loadInterviewSession());
+      const localSession = loadInterviewSession();
+      if (!localSession) {
+        setSession(null);
+        setSessionError({
+          status: 404,
+          message: "Chưa có phiên phỏng vấn nào để hiển thị.",
+        });
+      } else if (
+        candidateView &&
+        user?.user_id_num != null &&
+        localSession.user_id != null &&
+        localSession.user_id !== user.user_id_num
+      ) {
+        setSession(null);
+        setSessionError({
+          status: 403,
+          message: "Bạn không có quyền truy cập kết quả phỏng vấn này.",
+        });
+      } else {
+        setSession(localSession);
+      }
+      setLoadingSession(false);
     }
     return () => {
       mounted = false;
     };
-  }, [sessionId, propSession]);
+  }, [sessionId, propSession, candidateView, user?.user_id_num]);
 
   // Hydrate HR review from DB for Admin/Recruiter
   useEffect(() => {
-    if (candidateView || !effectiveSessionId) return;
+    if (candidateView || !effectiveSessionId || !session || sessionError) return;
     let mounted = true;
     getSessionReview(effectiveSessionId).then((rev) => {
       if (!mounted || !rev) return;
@@ -271,7 +335,7 @@ export function ReportContent({
     return () => {
       mounted = false;
     };
-  }, [candidateView, effectiveSessionId]);
+  }, [candidateView, effectiveSessionId, session, sessionError]);
 
   const notifyCandidateDecision = async (
     nextDecision: InterviewReview["decision"],
@@ -394,10 +458,69 @@ export function ReportContent({
     }
   };
 
-  if (loadingSession && !session) {
+  if (loadingSession) {
     return (
       <Card className="rounded-2xl border border-zinc-200 bg-white p-12 text-center text-sm text-zinc-500">
-        Đang tải dữ liệu báo cáo phỏng vấn...
+        Đang tải kết quả phỏng vấn...
+      </Card>
+    );
+  }
+
+  if (sessionError || !session) {
+    const isForbidden = sessionError?.status === 403;
+    return (
+      <Card className="mx-auto my-8 max-w-lg rounded-2xl border border-zinc-200 bg-white p-8 text-center">
+        <div
+          className={`mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border ${
+            isForbidden
+              ? "border-red-200 bg-red-50 text-red-600"
+              : "border-zinc-200 bg-zinc-50 text-zinc-500"
+          }`}
+        >
+          {isForbidden ? (
+            <ShieldAlert className="h-5 w-5" />
+          ) : (
+            <FileSearch className="h-5 w-5" />
+          )}
+        </div>
+        <h2 className="m-0 text-lg font-bold text-zinc-950">
+          {isForbidden
+            ? "Không có quyền truy cập"
+            : "Không tìm thấy kết quả phỏng vấn"}
+        </h2>
+        <p className="m-0 mt-2 text-sm leading-relaxed text-zinc-600">
+          {sessionError?.message ||
+            "Phiên phỏng vấn không tồn tại hoặc đã bị xóa."}
+        </p>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+          {candidateView ? (
+            <>
+              <Button
+                variant="default"
+                onClick={() => navigate("/app", { replace: true })}
+              >
+                Về trang chủ
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => navigate("/app/results", { replace: true })}
+              >
+                Kết quả của tôi
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="default"
+              onClick={() =>
+                onBack
+                  ? onBack()
+                  : navigate(`${basePath}/reports`, { replace: true })
+              }
+            >
+              Quay lại
+            </Button>
+          )}
+        </div>
       </Card>
     );
   }

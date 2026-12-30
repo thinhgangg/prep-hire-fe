@@ -625,27 +625,79 @@ export function getCachedUserSessions(
   return userSessionsCache.get(cleanId)?.data || [];
 }
 
-export async function getInterviewSessionById(
+export type FetchSessionResult =
+  | { ok: true; session: InterviewSession; status: number }
+  | { ok: false; session: null; status: number; error: string };
+
+export async function fetchInterviewSessionDetail(
   sessionId: string,
-): Promise<InterviewSession | null> {
-  if (!sessionId || sessionId === "latest") return null;
+): Promise<FetchSessionResult> {
+  if (!sessionId || sessionId === "latest") {
+    return {
+      ok: false,
+      session: null,
+      status: 404,
+      error: "Không tìm thấy phiên phỏng vấn.",
+    };
+  }
   try {
     const res = await authFetch(
-      `${AI_API_BASE}/api/v1/interview/sessions/${sessionId}`,
+      `${AI_API_BASE}/api/v1/interview/sessions/${encodeURIComponent(sessionId)}`,
     );
     if (res.status === 401) {
       notifyUnauthorized();
-      return null;
+      return {
+        ok: false,
+        session: null,
+        status: 401,
+        error: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
+      };
     }
-    if (!res.ok) return null;
+    if (!res.ok) {
+      let detail: string | null = null;
+      try {
+        const body = await res.json();
+        if (body?.detail) detail = String(body.detail);
+      } catch {}
+      const fallback =
+        res.status === 403
+          ? "Bạn không có quyền truy cập kết quả phỏng vấn này."
+          : res.status === 404
+            ? "Không tìm thấy kết quả phỏng vấn."
+            : "Không thể tải kết quả phỏng vấn lúc này.";
+      return {
+        ok: false,
+        session: null,
+        status: res.status,
+        error: detail || fallback,
+      };
+    }
     const session = await parseResponse<InterviewSession>(res);
     if (session) {
       saveInterviewSession(session);
+      return { ok: true, session, status: res.status };
     }
-    return session;
+    return {
+      ok: false,
+      session: null,
+      status: 404,
+      error: "Không tìm thấy kết quả phỏng vấn.",
+    };
   } catch {
-    return null;
+    return {
+      ok: false,
+      session: null,
+      status: 0,
+      error: "Không thể tải kết quả phỏng vấn lúc này.",
+    };
   }
+}
+
+export async function getInterviewSessionById(
+  sessionId: string,
+): Promise<InterviewSession | null> {
+  const result = await fetchInterviewSessionDetail(sessionId);
+  return result.session;
 }
 
 export async function getUserSessions(

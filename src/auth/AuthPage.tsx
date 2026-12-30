@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "@/components/ui/toast";
 import { formatFriendlyError, isNetworkOrSystemError } from "@/utils/uiLabels";
 import { useAuth } from "./AuthContext";
-import { HOME_BY_ROLE, type AuthUser } from "./types";
+import { getPostAuthDestination, type AuthUser } from "./types";
 
 type AuthMode = "login" | "register";
 
@@ -38,24 +38,8 @@ function evaluatePasswordStrength(pw: string): {
   return { level: 3, label: "Mạnh" };
 }
 
-function resolvePostAuthDestination(
-  authUser: AuthUser,
-  fromPath?: string,
-): string {
-  if (fromPath && fromPath !== "/login" && fromPath !== "/register") {
-    const isAdminUser = authUser.role === "ADMIN" || authUser.role === "HR";
-    if (isAdminUser && fromPath.startsWith("/admin")) return fromPath;
-    if (authUser.role === "CANDIDATE" && fromPath.startsWith("/app")) {
-      return fromPath;
-    }
-  }
-  return HOME_BY_ROLE[authUser.role];
-}
-
 export function AuthPage({
   mode = "login",
-  onLogin,
-  onCandidate,
 }: {
   mode?: AuthMode;
   onLogin?: () => void;
@@ -63,8 +47,6 @@ export function AuthPage({
 }) {
   const { user, authLoading, login, register } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
-  const fromPath = (location.state as { from?: string } | null)?.from;
 
   const isRegister = mode === "register";
 
@@ -101,21 +83,13 @@ export function AuthPage({
     [isRegister, password],
   );
 
-  // Already authenticated → go straight to workspace
+  // Already authenticated → go straight to role home
   if (!authLoading && user) {
-    return <Navigate to={resolvePostAuthDestination(user, fromPath)} replace />;
+    return <Navigate to={getPostAuthDestination(user.role)} replace />;
   }
 
   const navigateAfterAuth = (authUser: AuthUser) => {
-    if (authUser.role === "CANDIDATE" && onCandidate && !fromPath) {
-      onCandidate();
-      return;
-    }
-    if (authUser.role !== "CANDIDATE" && onLogin && !fromPath) {
-      onLogin();
-      return;
-    }
-    navigate(resolvePostAuthDestination(authUser, fromPath), { replace: true });
+    navigate(getPostAuthDestination(authUser.role), { replace: true });
   };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -181,7 +155,9 @@ export function AuthPage({
     setBusy(true);
     try {
       const authUser = await register(email.trim(), password, name.trim());
-      toast.success(`Đăng ký tài khoản thành công. Chào mừng ${authUser.name}!`);
+      toast.success(
+        `Đăng ký tài khoản thành công. Chào mừng ${authUser.name}!`,
+      );
       navigateAfterAuth(authUser);
     } catch (err: unknown) {
       const msg = formatFriendlyError(
@@ -295,7 +271,7 @@ export function AuthPage({
                     setEmail(e.target.value);
                     clearFieldError("email");
                   }}
-                  placeholder="ten@email.com"
+                  placeholder="example@gmail.com"
                   aria-invalid={Boolean(fieldErrors.email)}
                   className={
                     fieldErrors.email

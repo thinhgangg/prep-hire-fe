@@ -1,4 +1,4 @@
-import { Navigate, useLocation } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import { HOME_BY_ROLE, type UserRole } from "./types";
 
@@ -10,7 +10,6 @@ export function RoleGuard({
   children: React.ReactNode;
 }) {
   const { user, authLoading } = useAuth();
-  const location = useLocation();
 
   if (authLoading) {
     return (
@@ -24,7 +23,7 @@ export function RoleGuard({
   }
 
   if (!user) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    return <Navigate to="/login" replace />;
   }
   if (!roles.includes(user.role)) {
     return <Navigate to={HOME_BY_ROLE[user.role]} replace />;

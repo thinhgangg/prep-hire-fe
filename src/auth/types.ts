@@ -20,6 +20,10 @@ export const HOME_BY_ROLE: Record<UserRole, string> = {
   CANDIDATE: '/app',
 }
 
+export function getPostAuthDestination(role: UserRole): string {
+  return HOME_BY_ROLE[role]
+}
+
 export function getStaffBasePath(role?: UserRole | null): '/hr' | '/admin' {
   return role === 'HR' ? '/hr' : '/admin'
 }
