@@ -139,7 +139,10 @@ export function JobEditorPage({ go }: Props) {
       .catch((err: unknown) => {
         if (mounted) {
           setError(
-            formatFriendlyError(err, "Không thể tải chi tiết vị trí tuyển dụng."),
+            formatFriendlyError(
+              err,
+              "Không thể tải chi tiết vị trí tuyển dụng.",
+            ),
           );
         }
       })
@@ -852,7 +855,7 @@ export function JobEditorPage({ go }: Props) {
                     {submitting
                       ? "Đang xử lý..."
                       : isEdit
-                        ? "Lưu thay đổi vị trí"
+                        ? "Lưu thay đổi"
                         : createMode === "upload"
                           ? "Trích xuất & Đăng tin"
                           : "Đăng tin tuyển dụng"}
