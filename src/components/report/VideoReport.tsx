@@ -32,11 +32,15 @@ import {
   type SessionViolationClip,
 } from "@/services/evidenceApi";
 import {
+  buildPersistedGazePayload,
   persistedGazeToReportResult,
   type GazeEvent,
   type GazeReportResult,
 } from "@/services/gazeTracker";
-import { getSessionGazeReport } from "@/services/interviewApi";
+import {
+  getSessionGazeReport,
+  saveSessionGazeReport,
+} from "@/services/interviewApi";
 import {
   getIntegrityRankMeta,
   INTEGRITY_DISCLAIMER,
@@ -135,8 +139,34 @@ export function VideoReport({ sessionId }: { sessionId?: string }) {
     getSessionGazeReport(sessionId)
       .then((remote) => {
         if (!mounted) return;
+        const localHasData = Boolean(
+          local &&
+            ((local.camera_active && local.face_frames > 0) ||
+              local.events.length > 0),
+        );
         if (remote) {
-          setGazeData(persistedGazeToReportResult(remote));
+          const mapped = persistedGazeToReportResult(remote);
+          const remoteHasData = Boolean(
+            (mapped.camera_active && mapped.face_frames > 0) ||
+              mapped.events.length > 0,
+          );
+          if (remoteHasData || !localHasData) {
+            setGazeData(mapped);
+            if (remoteHasData) {
+              try {
+                localStorage.setItem(
+                  `gaze_result_${sessionId}`,
+                  JSON.stringify(mapped),
+                );
+              } catch {}
+            }
+          } else if (local) {
+            // Self-heal stale 0-frame stub left in DB by an earlier premature stop()
+            void saveSessionGazeReport(
+              sessionId,
+              buildPersistedGazePayload(local),
+            ).catch(() => {});
+          }
         }
       })
       .finally(() => {

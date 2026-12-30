@@ -558,6 +558,12 @@ export function loadInterviewSession(
     if (sessionId && sessionId !== "latest") {
       const byId = localStorage.getItem(`interview_session_${sessionId}`);
       if (byId) return JSON.parse(byId) as InterviewSession;
+      const valSession = sessionStorage.getItem(INTERVIEW_SESSION_STORAGE_KEY);
+      if (valSession) {
+        const parsed = JSON.parse(valSession) as InterviewSession;
+        if (parsed?.session_id === sessionId) return parsed;
+      }
+      return null;
     }
     const valSession = sessionStorage.getItem(INTERVIEW_SESSION_STORAGE_KEY);
     if (valSession) return JSON.parse(valSession) as InterviewSession;
