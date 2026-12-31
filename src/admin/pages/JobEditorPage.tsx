@@ -167,10 +167,18 @@ export function JobEditorPage({ go }: Props) {
     }
   };
 
+  const clampMaxQuestions = (value: number | undefined): number => {
+    if (value === undefined || !Number.isFinite(value)) return 8;
+    return Math.max(1, Math.min(20, Math.round(value)));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
+    const normalizedMaxQuestions = clampMaxQuestions(
+      form.interview_max_questions,
+    );
     try {
       if (isEdit && jobId) {
         const patch: Partial<ManagedJobPayload> = {
@@ -186,7 +194,7 @@ export function JobEditorPage({ go }: Props) {
           skills_qualifications: form.skills_qualifications || undefined,
           benefits: form.benefits || undefined,
           status: form.status,
-          interview_max_questions: form.interview_max_questions,
+          interview_max_questions: normalizedMaxQuestions,
           interview_time_limit_sec: form.interview_time_limit_sec,
           gaze_tracking_enabled: form.gaze_tracking_enabled,
           max_attempts: form.max_attempts,
@@ -212,7 +220,7 @@ export function JobEditorPage({ go }: Props) {
           level: form.level || undefined,
           employment_type: form.employment_type || "Full-time",
           status: form.status || "active",
-          interview_max_questions: form.interview_max_questions,
+          interview_max_questions: normalizedMaxQuestions,
           interview_time_limit_sec: form.interview_time_limit_sec,
           gaze_tracking_enabled: form.gaze_tracking_enabled,
           max_attempts: form.max_attempts,
@@ -227,6 +235,7 @@ export function JobEditorPage({ go }: Props) {
         }
         await createManagedJob({
           ...form,
+          interview_max_questions: normalizedMaxQuestions,
           description:
             form.description.trim().length >= 20
               ? form.description.trim()
@@ -659,17 +668,24 @@ export function JobEditorPage({ go }: Props) {
                     <Input
                       id="je-max-q"
                       type="number"
-                      min={5}
-                      max={15}
-                      value={form.interview_max_questions ?? 8}
-                      onChange={(e) =>
+                      min={1}
+                      max={20}
+                      value={form.interview_max_questions ?? ""}
+                      onChange={(e) => {
+                        const raw = e.target.value;
                         setForm({
                           ...form,
-                          interview_max_questions: Math.max(
-                            5,
-                            Math.min(15, Number(e.target.value) || 8),
+                          interview_max_questions:
+                            raw === "" ? undefined : Number(raw),
+                        });
+                      }}
+                      onBlur={() =>
+                        setForm((prev) => ({
+                          ...prev,
+                          interview_max_questions: clampMaxQuestions(
+                            prev.interview_max_questions,
                           ),
-                        })
+                        }))
                       }
                     />
                   </div>
